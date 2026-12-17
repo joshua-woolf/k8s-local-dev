@@ -2,6 +2,11 @@ replicas: 1
 auditInterval: 60
 validatingWebhookFailurePolicy: Ignore
 
+postInstall:
+  probeWebhook:
+    image:
+      tag: 8.24.0
+
 podAnnotations:
   prometheus.io/scrape: "true"
   prometheus.io/port: "8888"

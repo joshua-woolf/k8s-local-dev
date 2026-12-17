@@ -1,6 +1,10 @@
 controller:
   type: daemonset
 
+configReloader:
+  image:
+    tag: v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
+
 alloy:
   enableReporting: false
   extraPorts:

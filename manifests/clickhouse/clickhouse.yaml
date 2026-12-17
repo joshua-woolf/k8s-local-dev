@@ -69,7 +69,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: clickhouse
-          image: clickhouse/clickhouse-server:26.4.4.38
+          image: clickhouse/clickhouse-server:26.11.22.26
           imagePullPolicy: IfNotPresent
           env:
             - name: CLICKHOUSE_DB

@@ -24,11 +24,17 @@ kubectl --context "${kube_context}" --namespace data wait --for=condition=Ready 
 kubectl --context "${kube_context}" --namespace data wait --for=condition=Ready certificate/clickhouse-http-tls --timeout=180s
 kubectl --context "${kube_context}" --namespace data wait --for=condition=Ready certificate/valkey-admin-tls --timeout=180s
 
-curl --fail --silent --show-error --cacert "${ca_file}" https://dashboard.k8s.localhost/healthz >/dev/null
-curl --fail --silent --show-error --cacert "${ca_file}" https://grafana.k8s.localhost/api/health >/dev/null
-curl --fail --silent --show-error --cacert "${ca_file}" https://pgadmin.k8s.localhost/misc/ping >/dev/null
-curl --fail --silent --show-error --cacert "${ca_file}" https://kafbat.k8s.localhost/actuator/health >/dev/null
-curl --fail --silent --show-error --cacert "${ca_file}" https://valkey-ui.k8s.localhost/ >/dev/null
+# Allow Traefik to pick up the new endpoints after a rolling restart.
+check_https() {
+  curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
+    --max-time 5 --cacert "${ca_file}" "$1" >/dev/null
+}
+
+check_https https://dashboard.k8s.localhost/healthz
+check_https https://grafana.k8s.localhost/api/health
+check_https https://pgadmin.k8s.localhost/misc/ping
+check_https https://kafbat.k8s.localhost/actuator/health
+check_https https://valkey-ui.k8s.localhost/
 test "$(curl --fail --silent --show-error --cacert "${ca_file}" \
   https://kafbat.k8s.localhost/api/clusters | jq --raw-output '.[0].status')" = "ONLINE"
 
@@ -60,6 +66,8 @@ prometheus_query() {
       --data-urlencode "query=$1"
 }
 
+# A ready pod can still be waiting for its first scrape and remote write.
+metrics_deadline=$((SECONDS + 90))
 for metrics_job in \
   alloy \
   cadvisor \
@@ -80,12 +88,18 @@ for metrics_job in \
   tempo \
   traefik \
   valkey; do
-  query_result="$(prometheus_query "up{job=\"${metrics_job}\"} == 1")"
-  test "$(jq '.data.result | length' <<<"${query_result}")" -gt 0
+  until query_result="$(prometheus_query "up{job=\"${metrics_job}\"} == 1")" &&
+    jq -e '.data.result | length > 0' <<<"${query_result}" >/dev/null; do
+    if (( SECONDS >= metrics_deadline )); then
+      echo "Prometheus did not receive a successful scrape for ${metrics_job}" >&2
+      exit 1
+    fi
+    sleep 2
+  done
 done
 
 if kubectl --context "${kube_context}" auth can-i get secrets \
-  --as=system:serviceaccount:dashboard:dashboard --all-namespaces | grep -qx yes; then
+  --as=system:serviceaccount:dashboard:dashboard --all-namespaces --quiet; then
   echo "Dashboard service account unexpectedly has Secret access" >&2
   exit 1
 fi

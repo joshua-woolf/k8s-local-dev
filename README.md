@@ -92,15 +92,27 @@ make up
 Open `https://dashboard.k8s.localhost`. Both setup commands are safe to rerun;
 they reconcile charts and manifests and reload the locally built dashboard.
 
-Kind host-port mappings are immutable. If you already have a cluster created by
-an older revision that did not expose the data ports, recreate it once:
+### Upgrading an existing cluster
+
+`make up` updates the installed controllers, their CRDs, and the workloads on the
+existing Kind node. Back up databases you want to keep before applying a major
+upgrade. CloudNativePG upgrades existing PostgreSQL 18 volumes to PostgreSQL 19
+in place while the database is offline. Kafka 4.4 uses KRaft metadata `4.4-IV2`.
+Strimzi finalizes that metadata level after the broker is ready. See the
+[CloudNativePG upgrade guide](https://cloudnative-pg.io/docs/1.31/postgres_upgrades/)
+and [Strimzi upgrade guide](https://strimzi.io/docs/operators/1.4.0/deploying.html#proc-upgrade-kafka-kraft-str).
+
+Kind sets the Kubernetes version and host port mappings when it creates the
+node. For a new cluster, `make up` builds and caches the image pinned in
+`kind.yaml` from official Kubernetes release artifacts and a pinned Kind base
+image. To change the Kubernetes version or pick up changed port mappings, back
+up any data you want to keep before recreating the cluster. The reset deletes
+every PVC in that cluster.
 
 ```sh
 make reset CONFIRM=1
 make up
 ```
-
-This deletes every PVC in that local cluster.
 
 ## Commands
 
@@ -158,6 +170,12 @@ TCP entrypoints on 5432, 6379, 8123, 9000, and 9094 are passed through to their
 services and are not TLS-terminated by cert-manager. They remain loopback-only.
 
 ## Observability
+
+`make up` builds and loads the observability image from the pinned LGTM base.
+`src/otel-lgtm/Dockerfile` uses upstream release images to update Grafana,
+Prometheus, Tempo, and the OpenTelemetry Collector while keeping LGTM’s
+startup scripts and provisioning. Bump the local image tag in the Makefile and
+manifest when those build inputs change.
 
 Alloy is the single collection path. It sends pod logs to Loki, receives OTLP
 from local applications, and remote-writes Prometheus metrics into the LGTM

@@ -11,7 +11,7 @@ spec:
   restartPolicy: Never
   containers:
     - name: curl
-      image: curlimages/curl:8.20.0
+      image: curlimages/curl:8.24.0
       imagePullPolicy: IfNotPresent
       args:
         - --fail

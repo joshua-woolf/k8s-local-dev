@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: valkey-admin
-          image: local/valkey-admin:1.0.1-local
+          image: local/valkey-admin:1.4.0-local.1
           imagePullPolicy: IfNotPresent
           env:
             - name: DEPLOYMENT_MODE

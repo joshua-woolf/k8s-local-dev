@@ -60,7 +60,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pgadmin
-          image: docker.io/dpage/pgadmin4:9.16
+          image: docker.io/dpage/pgadmin4:9.20
           imagePullPolicy: IfNotPresent
           env:
             - name: PGADMIN_DEFAULT_EMAIL

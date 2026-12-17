@@ -4,12 +4,16 @@ SHELL := /bin/bash
 
 CLUSTER_NAME ?= local-dev
 KUBE_CONTEXT ?= kind-$(CLUSTER_NAME)
+KIND_NODE_IMAGE := $(shell awk '$$1 == "image:" { print $$2 }' kind.yaml)
+KUBERNETES_VERSION := $(KIND_NODE_IMAGE:local/kindest-node:v%=%)
+KIND_BASE_IMAGE := docker.io/kindest/base:v20260820-69b56db7@sha256:8098fa3cae05bc15d9c4b93a566d19e1f8e65a25e26ebeb993b6cb41142cf791
 IMAGE ?=
 CONFIRM ?=
 DASHBOARD_IMAGE ?= local/dashboard
 DASHBOARD_TAG ?= dev
+LGTM_IMAGE := local/otel-lgtm:0.43.0-local.1
 VALKEY_ADMIN_IMAGE ?= local/valkey-admin
-VALKEY_ADMIN_TAG ?= 1.0.1-local
+VALKEY_ADMIN_TAG ?= 1.4.0-local.1
 PLAYWRIGHT_CHANNEL ?= chrome
 
 .PHONY: help doctor cluster helm-core helm-full require-ca tls trust untrust core-resources valkey-admin-image full-resources dashboard-image dashboard up-core up status ports credentials load test validate smoke reset
@@ -44,15 +48,19 @@ cluster: ## Create the Kind cluster if it does not exist
 			exit 1; \
 		fi; \
 	else \
+		if ! docker image inspect "$(KIND_NODE_IMAGE)" >/dev/null 2>&1; then \
+			kind build node-image --type release --base-image "$(KIND_BASE_IMAGE)" \
+				--image "$(KIND_NODE_IMAGE)" "v$(KUBERNETES_VERSION)" || exit 1; \
+		fi; \
 		kind create cluster --name "$(CLUSTER_NAME)" --config kind.yaml; \
 	fi
 	@kubectl config use-context "$(KUBE_CONTEXT)" >/dev/null
 
 helm-core: ## Reconcile the lightweight platform controllers
-	helmfile --selector profile=core sync
+	helmfile --kube-context "$(KUBE_CONTEXT)" --selector profile=core sync
 
 helm-full: ## Reconcile all platform controllers
-	helmfile sync
+	helmfile --kube-context "$(KUBE_CONTEXT)" sync
 
 require-ca:
 	@test -s .state/mkcert/rootCA.pem -a -s .state/mkcert/rootCA-key.pem || { echo "Local CA not found. Run 'make trust' first."; exit 1; }
@@ -72,7 +80,11 @@ trust: ## Generate and trust the dedicated local development CA
 untrust: ## Remove this repository's CA from the host trust stores
 	@./scripts/untrust-ca.sh
 
-core-resources: ## Reconcile observability, Postgres, and pgAdmin resources
+core-resources: cluster ## Reconcile observability, Postgres, and pgAdmin resources
+	@if ! docker image inspect "$(LGTM_IMAGE)" >/dev/null 2>&1; then \
+		docker build --tag "$(LGTM_IMAGE)" src/otel-lgtm; \
+	fi
+	@kind load docker-image "$(LGTM_IMAGE)" --name "$(CLUSTER_NAME)"
 	@kubectl --context "$(KUBE_CONTEXT)" apply --filename manifests/namespaces.yaml
 	@CLUSTER_NAME="$(CLUSTER_NAME)" KUBE_CONTEXT="$(KUBE_CONTEXT)" ./scripts/sync-data-secrets.sh
 	@CLUSTER_NAME="$(CLUSTER_NAME)" KUBE_CONTEXT="$(KUBE_CONTEXT)" ./scripts/sync-grafana-dashboards.sh
@@ -143,11 +155,10 @@ test: ## Run dashboard lint and unit tests
 
 validate: ## Render and validate charts, manifests, scripts, and dashboard code
 	@mkdir -p .rendered
-	helmfile template > .rendered/platform.yaml
 	helm lint charts/dashboard
-	helm template dashboard charts/dashboard --namespace dashboard > .rendered/dashboard.yaml
-	@find manifests -name '*.yaml' -print0 | xargs -0 kubeconform -strict -ignore-missing-schemas -summary
-	@kubeconform -strict -ignore-missing-schemas -summary .rendered/platform.yaml .rendered/dashboard.yaml
+	helmfile template --kube-version "$(KUBERNETES_VERSION)" --include-crds > .rendered/platform.yaml
+	helm template dashboard charts/dashboard --namespace dashboard --kube-version "$(KUBERNETES_VERSION)" > .rendered/dashboard.yaml
+	@find manifests -name '*.yaml' -print0 | xargs -0 kubeconform -kubernetes-version "$(KUBERNETES_VERSION)" -strict -ignore-missing-schemas -summary .rendered/platform.yaml .rendered/dashboard.yaml
 	@shellcheck scripts/*.sh
 	@./scripts/verify-grafana-dashboards.sh
 	@$(MAKE) --no-print-directory test

@@ -1,31 +1,37 @@
-diff --git a/apps/server/src/connection.ts b/apps/server/src/connection.ts
-index e102080..4472f16 100644
---- a/apps/server/src/connection.ts
-+++ b/apps/server/src/connection.ts
-@@ -107,3 +107,26 @@ async function connectToValkeyLocked(
-+  const localHost = process.env.LOCAL_VALKEY_HOST
-+  const localPort = process.env.LOCAL_VALKEY_PORT
-+  const useLocalCredentials =
-+    localHost &&
-+    localPort &&
-+    payload.connectionDetails.host === localHost &&
-+    String(payload.connectionDetails.port) === localPort &&
-+    !payload.connectionDetails.password &&
-+    payload.connectionDetails.authType !== "iam"
+diff --git a/apps/server/src/actions/connection.ts b/apps/server/src/actions/connection.ts
+--- a/apps/server/src/actions/connection.ts
++++ b/apps/server/src/actions/connection.ts
+@@ -75,7 +75,23 @@
+ export const connectPending = withDeps<Deps, void>(
+   async ({ ws, action, binding }) => {
+     const payload = action.payload as ConnectPayload
+-    const { connectionId, connectionDetails } = payload
++    const { connectionId } = payload
++    let { connectionDetails } = payload
++    const localHost = process.env.LOCAL_VALKEY_HOST
++    const localPort = process.env.LOCAL_VALKEY_PORT
++    const localPassword = process.env.LOCAL_VALKEY_PASSWORD
 +
-+  if (useLocalCredentials) {
-+    payload = {
-+      ...payload,
-+      connectionDetails: {
-+        ...payload.connectionDetails,
++    if (localHost && localPort && localPassword &&
++        connectionDetails.host === localHost && String(connectionDetails.port) === localPort &&
++        isPasswordAuth(connectionDetails) && !connectionDetails.password) {
++      connectionDetails = {
++        ...connectionDetails,
 +        username: process.env.LOCAL_VALKEY_USERNAME,
-+        password: process.env.LOCAL_VALKEY_PASSWORD,
++        password: localPassword,
 +        tls: process.env.LOCAL_VALKEY_TLS === "true",
 +        verifyTlsCertificate: process.env.LOCAL_VALKEY_VERIFY_CERT === "true",
-+      },
++      }
 +    }
-+  }
-+
-   const {
-     host, port, username, password, tls: useTLS,
-     verifyTlsCertificate, authType, awsRegion, awsReplicationGroupId,
+     const reject = (errorMessage: string, extra: Record<string, unknown> = {}) =>
+       ws.send(JSON.stringify({
+         type: VALKEY.CONNECTION.connectRejected,
+@@ -119,7 +135,7 @@
+     const client = await connectToValkey(
+       { ...ownerState, connectedNodesByCluster: connectedNodesFor(binding, ownerKey) },
+       ws,
+-      payload,
++      { ...payload, connectionDetails },
+       { probed, endpoint },
+     )
+     if (!client) {

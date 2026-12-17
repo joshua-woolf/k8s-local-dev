@@ -25,17 +25,26 @@ releases:
     namespace: traefik
     createNamespace: true
     chart: traefik/traefik
-    version: 41.0.2
+    version: 43.3.0
     labels:
       profile: core
     values:
       - values/traefik.yaml
+    hooks: &syncChartCRDs
+      - events: [presync]
+        showlogs: true
+        command: bash
+        args:
+          - ./scripts/sync-chart-crds.sh
+          - '{{ .Release.Chart }}'
+          - '{{ .Release.Version }}'
+          - '{{ .Environment.KubeContext }}'
 
   - name: cert-manager
     namespace: cert-manager
     createNamespace: true
     chart: jetstack/cert-manager
-    version: v1.21.0
+    version: v1.21.3
     labels:
       profile: core
     values:
@@ -45,7 +54,7 @@ releases:
     namespace: observability
     createNamespace: true
     chart: grafana/alloy
-    version: 1.10.1
+    version: 1.17.0
     labels:
       profile: core
     values:
@@ -55,7 +64,7 @@ releases:
     namespace: observability
     createNamespace: true
     chart: prometheus-community/kube-state-metrics
-    version: 8.0.0
+    version: 9.2.0
     labels:
       profile: core
     values:
@@ -65,7 +74,7 @@ releases:
     namespace: observability
     createNamespace: true
     chart: prometheus-community/prometheus-node-exporter
-    version: 4.56.1
+    version: 6.0.1
     labels:
       profile: core
     values:
@@ -75,7 +84,7 @@ releases:
     namespace: cnpg-system
     createNamespace: true
     chart: cnpg/cloudnative-pg
-    version: 0.29.0
+    version: 0.30.0
     labels:
       profile: core
     values:
@@ -85,17 +94,18 @@ releases:
     namespace: kafka-system
     createNamespace: true
     chart: strimzi/strimzi-kafka-operator
-    version: 1.1.0
+    version: 1.4.0
     labels:
       profile: full
     values:
       - values/strimzi.yaml
+    hooks: *syncChartCRDs
 
   - name: gatekeeper
     namespace: gatekeeper-system
     createNamespace: true
     chart: gatekeeper/gatekeeper
-    version: 3.23.0
+    version: 3.24.0
     labels:
       profile: full
     values:

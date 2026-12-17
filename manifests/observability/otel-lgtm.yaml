@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
         - name: otel-lgtm
-          image: grafana/otel-lgtm:0.27.1
+          image: local/otel-lgtm:0.43.0-local.1
           imagePullPolicy: IfNotPresent
           env:
             - name: GF_AUTH_ANONYMOUS_ENABLED

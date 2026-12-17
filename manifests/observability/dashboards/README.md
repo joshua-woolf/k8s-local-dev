@@ -5,8 +5,8 @@ Grafana.com or GitHub at deployment time. `sources.json` pins every upstream
 revision and the checksum of the normalized local copy.
 
 Upstream dashboards are normalized to use the provisioned Prometheus datasource
-UID (`prometheus`) and are read-only in Grafana. Two compatibility adjustments
-are deliberately maintained locally:
+UID (`prometheus`) and are read-only in Grafana. The vendored copies also
+account for the stack’s metric names and labels.
 
 - The Strimzi broker variables use the standard `kubernetes_pod_name` label.
 - The ClickHouse dashboard selects the local `namespace` and `pod` labels instead
