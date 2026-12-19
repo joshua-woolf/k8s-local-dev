@@ -1,0 +1,5 @@
+psycopg[binary]
+kafka-python
+redis
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http

@@ -1,4 +1,4 @@
-import { CoreV1Api, DiscoveryV1Api, KubeConfig, NetworkingV1Api } from '@kubernetes/client-node'
+import { CoreV1Api, CustomObjectsApi, DiscoveryV1Api, KubeConfig, NetworkingV1Api } from '@kubernetes/client-node'
 import { trace } from '@opentelemetry/api'
 
 const annotationPrefix = 'localdev.dashboard/'
@@ -38,16 +38,19 @@ class KubernetesService {
 
     const kubeConfig = new KubeConfig()
     kubeConfig.loadFromCluster()
+    this.customApi = kubeConfig.makeApiClient(CustomObjectsApi)
     this.networkingApi = kubeConfig.makeApiClient(NetworkingV1Api)
     this.coreApi = kubeConfig.makeApiClient(CoreV1Api)
     this.discoveryApi = kubeConfig.makeApiClient(DiscoveryV1Api)
   }
 
   async getDashboardItems() {
-    const [ingressResponse, serviceResponse, endpointSliceResponse] = await Promise.all([
+    const [ingressResponse, serviceResponse, endpointSliceResponse, certs, pods] = await Promise.all([
       this.networkingApi.listIngressForAllNamespaces(),
       this.coreApi.listServiceForAllNamespaces(),
       this.discoveryApi.listEndpointSliceForAllNamespaces(),
+      this.customApi?.listClusterCustomObject({ group: 'cert-manager.io', version: 'v1', plural: 'certificates' }),
+      this.coreApi.listNamespacedPod?.({ namespace: 'applications', labelSelector: 'localdev.app' }),
     ])
 
     const endpointIndex = this.buildEndpointIndex(responseItems(endpointSliceResponse))
@@ -62,6 +65,22 @@ class KubernetesService {
 
     const items = [...ingresses, ...services]
       .sort((left, right) => left.category.localeCompare(right.category) || left.name.localeCompare(right.name))
+
+    for (const item of items) {
+      const cert = responseItems(certs).find(c => c.metadata.namespace === item.namespace &&
+        c.spec.dnsNames?.some(host => item.urls.includes('https://' + host)))
+      if (cert) {
+        const ready = cert.status?.conditions?.find(c => c.type === 'Ready')
+        item.certificate = { expires: cert.status?.notAfter, ready: ready?.status === 'True', reason: ready?.reason }
+      }
+      if (item.status === 'unavailable') item.reason = 'No ready backend endpoints'
+      if (item.namespace !== 'applications') continue
+      const appPods = responseItems(pods).filter(p => p.metadata.labels['localdev.app'] === item.resourceName)
+      item.logs = appPods.map(p => p.metadata.name)
+      const waiting = appPods.flatMap(p => p.status?.containerStatuses || []).find(c => c.state?.waiting)
+      if (waiting) item.reason = waiting.state.waiting.reason
+      else if (!appPods.length && item.status === 'unavailable') item.reason = 'No running application pods'
+    }
 
     const span = trace.getActiveSpan()
     span?.setAttribute('dashboard.items.count', items.length)
@@ -129,7 +148,7 @@ class KubernetesService {
         return {
           label: port.name || `${port.protocol || 'TCP'} ${servicePort}`,
           endpoint: `${metadata.resourceName}.${metadata.namespace}.svc.cluster.local:${servicePort}`,
-          command: `kubectl --context kind-local-dev --namespace ${metadata.namespace} port-forward service/${metadata.resourceName} ${servicePort}:${servicePort}`,
+          command: `kubectl --kubeconfig .state/${(process.env.KUBE_CONTEXT || 'kind-local-dev').replace(/^kind-/, '')}.kubeconfig --context ${process.env.KUBE_CONTEXT || 'kind-local-dev'} --namespace ${metadata.namespace} port-forward service/${metadata.resourceName} ${servicePort}:${servicePort}`,
         }
       })
     }

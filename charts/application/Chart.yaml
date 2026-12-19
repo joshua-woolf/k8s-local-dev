@@ -1,0 +1,4 @@
+apiVersion: v2
+name: application
+description: A local HTTP application with optional platform integrations
+version: 0.1.0

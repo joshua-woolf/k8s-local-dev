@@ -135,7 +135,7 @@ metadata:
   name: grafana
   namespace: observability
   annotations:
-    cert-manager.io/cluster-issuer: local-dev-ca
+    cert-manager.io/cluster-issuer: local-dev-intermediate
     localdev.dashboard/enabled: "true"
     localdev.dashboard/name: Grafana
     localdev.dashboard/category: Observability

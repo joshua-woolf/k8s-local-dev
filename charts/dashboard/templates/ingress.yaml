@@ -5,7 +5,7 @@ metadata:
   labels:
     {{- include "dashboard.labels" . | nindent 4 }}
   annotations:
-    cert-manager.io/cluster-issuer: local-dev-ca
+    cert-manager.io/cluster-issuer: local-dev-intermediate
     localdev.dashboard/enabled: "true"
     localdev.dashboard/name: Dashboard
     localdev.dashboard/category: Applications

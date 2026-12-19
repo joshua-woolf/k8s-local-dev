@@ -13,7 +13,7 @@
     <div class="page-shell">
       <header class="hero">
         <div>
-          <div class="eyebrow">KIND · LOCAL-DEV</div>
+          <div class="eyebrow" id="context">KIND · LOCAL-DEV</div>
           <h1>Cluster services</h1>
           <p class="hero-copy">One place for local URLs, readiness, and data-service connections.</p>
         </div>
@@ -23,6 +23,13 @@
         </div>
       </header>
 
+      <section class="overview" id="overview" aria-label="Cluster usage" hidden></section>
+      <dialog id="logs">
+        <div class="card-header"><h2 id="log-title">Application logs</h2>
+          <form method="dialog"><button class="button">Close</button></form>
+        </div>
+        <pre id="log-output"></pre>
+      </dialog>
       <section class="toolbar" aria-label="Dashboard controls">
         <label class="search-field" for="service-search">
           <span>Search</span>

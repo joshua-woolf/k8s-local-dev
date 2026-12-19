@@ -1,0 +1,6 @@
+pyyaml
+jsonschema
+psycopg[binary]
+redis
+confluent-kafka
+clickhouse-driver

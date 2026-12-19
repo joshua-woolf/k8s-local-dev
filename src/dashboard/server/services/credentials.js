@@ -70,7 +70,7 @@ class CredentialsService {
 
   async getCredentials(profileName) {
     const profile = credentialProfiles[profileName]
-    if (!profile) throw new ErrorResponse('Unknown credential profile', 404)
+    if (!Object.hasOwn(credentialProfiles, profileName)) throw new ErrorResponse('Unknown credential profile', 404)
 
     let data = {}
     if (profile.secretName) {

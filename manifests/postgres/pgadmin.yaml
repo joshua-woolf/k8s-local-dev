@@ -147,7 +147,7 @@ metadata:
   name: pgadmin
   namespace: data
   annotations:
-    cert-manager.io/cluster-issuer: local-dev-ca
+    cert-manager.io/cluster-issuer: local-dev-intermediate
     localdev.dashboard/enabled: "true"
     localdev.dashboard/name: pgAdmin
     localdev.dashboard/category: Data tools

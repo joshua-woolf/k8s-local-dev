@@ -1,0 +1,11 @@
+name: orders-api
+image: local/orders-api:dev
+port: 8080
+ingress:
+  enabled: true
+dependencies:
+  postgres: true
+  kafka: true
+  valkey: true
+observability:
+  enabled: true

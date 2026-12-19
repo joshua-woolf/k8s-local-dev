@@ -1,3 +1,4 @@
+import { events, logs, overview, closeStreams } from './services/live.js'
 import express from 'express'
 import path, { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,6 +36,9 @@ class DashboardServer {
   setupRoutes() {
     this.app.get('/healthz', (_req, res) => res.json({ status: 'ok' }))
     this.app.get('/readyz', (_req, res) => res.json({ status: 'ready' }))
+    this.app.get('/api/events', events)
+    this.app.get('/api/logs/:pod', logs)
+    this.app.get('/api/overview', overview)
     this.app.get('/api/services', this.controller)
     this.app.get('/api/credentials/:profile', this.credentials)
     this.app.use((_req, res) => {
@@ -56,6 +60,7 @@ class DashboardServer {
   }
 
   async shutdown(httpServer) {
+    closeStreams()
     await new Promise((resolve, reject) => {
       httpServer.close(error => error ? reject(error) : resolve())
     })

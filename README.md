@@ -7,6 +7,12 @@ dashboard without modifying host DNS settings.
 
 ## What runs
 
+| Start command | Installed on a fresh node | Suggested Docker memory |
+| --- | --- | --- |
+| `make up-minimal` | Traefik, cert-manager, CloudNativePG, PostgreSQL and the dashboard | 4 GiB |
+| `make up-core` | Minimal plus observability and pgAdmin | 8 GiB |
+| `make up` | Core plus all data services and policy checks | 10–12 GiB |
+
 The core profile contains:
 
 - Traefik for standard Kubernetes `Ingress` resources
@@ -55,18 +61,27 @@ data protocol. Every mapped port listens only on `127.0.0.1`.
 
 ## Prerequisites
 
-This project targets macOS with Docker Desktop. Allocate at least 8 GB to
-Docker for the core profile and 10–12 GB for the full profile.
-
-Install the tools in the Brewfile:
+Use [mise](https://mise.jdx.dev/) for the developer tools and Rancher Desktop
+in Moby mode for Docker on macOS. Start Rancher Desktop before running
+`make doctor`. Google Chrome is used for browser smoke tests. VS Code is
+optional. The project leaves desktop apps, Git and the host's `openssl`,
+`curl` and `shasum` commands to the system.
 
 ```sh
-brew bundle
+make setup
+make doctor
 ```
 
-The important commands are Docker, Kind, kubectl, Helm, Helmfile, mkcert,
-kubeconform, Node.js, and shellcheck. The browser smoke test uses an installed
-Google Chrome by default.
+`make setup` runs `mise install` using [mise.toml](mise.toml), then uses
+uv to sync the locked Python packages into the generated `.state/venv`.
+The operator uses mise's Python 3.14 interpreter, which has prebuilt
+ClickHouse driver wheels on macOS and Linux. Changes to the tool or package
+pins rebuild that virtual environment. No global mise configuration is required.
+
+Make prepends the paths from `mise env --paths`, so the same commands work
+without shell activation. For direct CLI use, activate mise in your shell
+or run `mise exec -- kubectl version --client`. GitHub Actions reads the same tool
+versions through [mise-action](https://github.com/jdx/mise-action).
 
 ## Quick start
 
@@ -77,7 +92,8 @@ host trust store and macOS may ask for confirmation:
 make trust
 ```
 
-Create the core cluster:
+For a small cluster with PostgreSQL and no monitoring stack, run
+`make up-minimal`. To include monitoring and pgAdmin, run the following.
 
 ```sh
 make up-core
@@ -89,10 +105,40 @@ Or create the full cluster:
 make up
 ```
 
-Open `https://dashboard.k8s.localhost`. Both setup commands are safe to rerun;
-they reconcile charts and manifests and reload the locally built dashboard.
+Open `https://dashboard.k8s.localhost`. Run `make smoke` to
+check the enabled services. Each setup target reconciles its own components.
+Running a smaller profile on an existing node leaves extra components installed.
+`make up` re-enables every optional service.
+
+The Makefile writes `.state/local-dev.kubeconfig` and leaves your global context
+alone. For interactive kubectl or Helm commands in the current shell, run
+`export KUBECONFIG="$PWD/.state/local-dev.kubeconfig"`. With a custom
+`CLUSTER_NAME`, use `.state/<name>.kubeconfig`. Run `make cluster` once to
+populate it for an existing Kind node. The host ports are shared across profiles,
+so only one of these clusters can use them at a time.
+
+### Add or suspend a service
+
+```sh
+make enable SERVICE=kafka
+make enable SERVICE=valkey
+make enable SERVICE=clickhouse
+make disable SERVICE=clickhouse
+```
+
+Disabling ClickHouse or Valkey scales the workload and its companion UI, if
+present, to zero. Kafka suspension pauses Strimzi reconciliation and removes
+the broker PodSet while retaining the Kafka resource, node pool and PVC.
+Re-enabling resumes reconciliation. Stop application writers before suspension.
+Services and routes remain registered and may appear unavailable on the
+dashboard. The `data/local-dev-features` ConfigMap tracks enabled modules.
+Smoke tests, backups and credentials use this selection. To check a subset,
+use `make smoke PROFILE=minimal` or `make smoke PROFILE=core`.
 
 ### Upgrading an existing cluster
+
+If this checkout previously trusted the original mkcert root, run `make trust`
+once before reconciling. The migration is described under TLS below.
 
 `make up` updates the installed controllers, their CRDs, and the workloads on the
 existing Kind node. Back up databases you want to keep before applying a major
@@ -118,8 +164,18 @@ make up
 
 | Command | Purpose |
 | --- | --- |
-| `make doctor` | Check tools and Docker availability |
-| `make trust` | Generate and install this repository's mkcert CA |
+| `make setup` | Install pinned mise tools and sync the operator environment |
+| `make doctor` | Check tools, versions, Docker memory and port conflicts |
+| `make up-minimal` | Start PostgreSQL and the HTTPS dashboard |
+| `make health` | Report unhealthy pods, certificates and data controllers |
+| `make diagnose` | Include warning events and recent logs from unhealthy pods |
+| `make resources` | Compare live CPU and memory usage with requests and limits, plus available volume stats |
+| `make diff` | Preview changes to active workload manifests and the dashboard chart using installed release values |
+| `make versions` | Print pinned charts and node image plus installed releases and running images |
+| `make check-updates` | Check charts, pinned image tags, npm and both Python dependency sets |
+| `make seed` / `make verify-data` | Write repeatable fixtures or verify previously seeded data |
+| `make backup` / `make restore BACKUP=<id> CONFIRM=1` | Transfer application data using a local backup |
+| `make trust` | Generate the project CA and install it with mkcert |
 | `make untrust` | Remove that CA from host trust stores |
 | `make up-core` | Reconcile the lightweight profile |
 | `make up` | Reconcile the full profile |
@@ -129,7 +185,7 @@ make up
 | `make ports` | Print data-service host endpoints |
 | `make credentials` | Print generated UI and data-service credentials |
 | `make status` | Show nodes, Helm releases, pods, and ingresses |
-| `make test` | Run dashboard lint and unit tests |
+| `make test` | Run operator tests, dashboard lint and unit tests |
 | `make validate` | Render and schema-check every deployment input |
 | `make smoke` | Test the running cluster and dashboard in Chrome |
 | `make reset CONFIRM=1` | Delete the cluster and every local PVC |
@@ -140,18 +196,28 @@ delete and recreate it. `make reset` does not remove the trusted CA; use
 
 ## TLS model
 
-`make trust` sets `CAROOT` to `.state/mkcert`, generates a dedicated CA, and
-installs only that root certificate in host trust stores. `.state/` is ignored
-by Git and the private key is mode `0600`.
+`make trust` creates a dedicated OpenSSL root in `.state/mkcert` and uses
+mkcert to install its public certificate. The old mkcert root permits zero
+intermediate CAs. On migration, the command uninstalls that project's old root
+and archives the original files under `.state/mkcert.retired-<timestamp>`.
+Keep these private. This trust change happens only when you run `make trust`.
 
-During `make up`, the CA pair is synchronized into a `local-dev-ca` TLS Secret
-in the cert-manager namespace. The `local-dev-ca` ClusterIssuer signs a separate
-leaf certificate for each Ingress. Ingresses request certificates with:
+`make up` sends cert-manager a one-year intermediate and the public chain.
+The intermediate has a path length of zero and permits DNS names under
+`.k8s.localhost`. The root private key stays on the host. The previous
+`local-dev-ca` Secret is overwritten and its old apply annotation is removed.
+Built-in Ingresses use the new `local-dev-intermediate` ClusterIssuer so they
+get new leaf certificates. The original issuer name remains an alias. Update
+custom Ingress annotations and redeploy them when migrating. Run `make tls`
+or reconcile regularly to rotate the intermediate before it has fewer than
+100 days left. After a root change, restart clients that cache trust settings.
+
+Ingresses request certificates with:
 
 ```yaml
 metadata:
   annotations:
-    cert-manager.io/cluster-issuer: local-dev-ca
+    cert-manager.io/cluster-issuer: local-dev-intermediate
 spec:
   tls:
     - hosts:
@@ -195,13 +261,25 @@ is deterministic and does not require an internet connection at deploy time.
 
 ## Dashboard discovery and credentials
 
-The dashboard discovers Ingresses, Services, and EndpointSlices. Credential
-values are fetched only after clicking `Reveal credentials`; they are not
-included in service discovery responses or browser storage. The API uses a
+Kubernetes watches and a shared server-sent events stream refresh the service
+cards. The dashboard shows readiness, TLS expiry and application failure reasons.
+Core and full clusters also show node CPU, memory and /var disk usage from
+Prometheus, refreshed every 20 seconds. Grafana Explore links open metrics,
+logs and traces. The Live logs action follows the last 80 lines and new output
+from application pods. Kubernetes log access is limited to `applications`.
+The dashboard can list and watch cert-manager Certificates across namespaces.
+
+Click `Reveal credentials` to fetch credentials. Service discovery responses
+and browser storage exclude credential values. The API uses a
 fixed profile allowlist, disables response caching, and can `get` only
 `postgres-app`, `clickhouse-credentials`, `pgadmin-credentials`, and
 `valkey-credentials` in the `data` namespace. It cannot list Secrets or read a
 Secret in another namespace.
+
+Revealed fields and connection strings hide after 30 seconds or when you leave
+the tab. Copied secrets stay in the system clipboard. Treat logs, diagnostics
+and backup files as sensitive. The web API has no login. Only run trusted code
+in this cluster because pods can also reach internal Services.
 
 This convenience assumes the cluster dashboard remains loopback-only. Anyone
 who can use `https://dashboard.k8s.localhost` from the host can reveal these
@@ -226,6 +304,49 @@ also provide `localdev.dashboard/host`, `localdev.dashboard/port`, and
 code-defined rather than arbitrary Secret names; add a profile to the server
 allowlist and the Role's `resourceNames` before referencing it from an
 annotation.
+
+## Deploy a local application
+
+Try the included Python service on the full profile.
+
+```sh
+make app-deploy NAME=orders-api
+curl -X POST https://orders-api.k8s.localhost/orders
+curl https://orders-api.k8s.localhost/
+make app-logs NAME=orders-api
+```
+
+Each POST inserts one PostgreSQL row, publishes the order ID to
+`orders-api.events`, and caches the latest ID in Valkey. Requests create OTLP
+traces. These demo writes are separate operations and can partially succeed.
+The deployment appears in the dashboard automatically.
+
+For your own app, start with the same example configured for PostgreSQL only.
+
+```sh
+make app-create NAME=invoices
+# Edit apps/invoices/app.yaml, Dockerfile and source
+make app-deploy NAME=invoices
+make app-remove NAME=invoices
+```
+
+Use a unique lowercase DNS label up to 40 characters. A Dockerfile builds from
+the app directory. Without one, Make loads an existing tagged local image.
+The chart creates a Deployment and Service in `applications`. Its default
+container user is 10001, port is 8080 and health endpoint is `/healthz`.
+Set `ingress.enabled` to false to use the dashboard's port-forward command.
+Override `resources`, `port`, and `healthPath` in the same file as needed.
+
+| app.yaml switch | Runtime interface |
+| --- | --- |
+| `dependencies.postgres` | Dedicated database and login via `DATABASE_URL` |
+| `dependencies.kafka` | `KAFKA_BOOTSTRAP_SERVERS` and a single-partition `KAFKA_TOPIC` named `<app>.events` |
+| `dependencies.valkey` | `REDIS_URL` using the shared local Valkey login |
+| `observability.enabled` | OTLP endpoint, protocol and service name when the monitoring stack is enabled |
+
+Enable Kafka and Valkey before requesting them. App removal retains credentials,
+database and topic. Redeploy to reconnect. The sample assumes PostgreSQL is
+enabled. Replace its code if your app does not use a database.
 
 ## Local application images
 
@@ -263,6 +384,36 @@ same endpoint. Valkey clients use `valkey.k8s.localhost:6379`, the `default`
 user, and the generated password printed by `make credentials`. The raw Valkey
 connection is not TLS-encrypted and is deliberately bound to loopback only.
 
+### Backup and restore
+
+Stop writes, enable every service you want to include and run `make backup`.
+It prints an ID under `.state/backups/`. Copy the entire directory somewhere
+safe before deleting the checkout. To recover, bring up a fresh cluster with
+the same services, then restore **before** deploying apps or seeding.
+
+```sh
+make restore BACKUP=20261219-153354 CONFIRM=1  # substitute your ID
+make app-deploy NAME=orders-api
+```
+
+The local files are private, unencrypted logical exports. Use only your own
+trusted backups. Checksums detect accidental damage. Restore checks destinations
+before writing and fails if it finds conflicting data. There is no transaction
+across services. After a partial restore use a fresh empty target.
+
+- PostgreSQL exports the default app DB and generated `local_*` databases.
+  Fresh clusters receive new logins and app connection Secrets.
+- ClickHouse exports simple tables in `app` with DDL and Native data.
+  Views, dictionaries and dependent schemas are outside this workflow.
+- Valkey exports database zero with remaining TTLs at backup time.
+- Kafka exports retained records, keys, headers, timestamps and partition counts.
+  Internal topics, the smoke topic, consumer offsets and broker configuration
+  are excluded. Replayed records receive new offsets.
+
+The backup excludes monitoring history, UI state and Kubernetes objects.
+`make seed` creates small fixtures for the enabled data stores. Use
+`make verify-data` after a change to check them without reseeding.
+
 Deleting the Kind cluster deletes all PVC data. Keep schema migrations and seed
 steps reproducible rather than treating this cluster as a backup.
 
@@ -278,12 +429,30 @@ constraints match only namespaces with that label and currently warn about:
 System, controller, observability, and data namespaces are excluded. Move a
 constraint from `warn` to `deny` only after existing application workloads pass.
 
+## Automated checks
+
+`make validate` renders both local charts and the platform, validates native
+objects and CRDs against the pinned Kubernetes release, and checks custom
+resources against the rendered operator schemas. Gatekeeper constraints are
+matched to their templates and checked with a server-side dry run during full
+smoke testing. The command also runs ShellCheck, Grafana checksums, Python
+unit tests, ESLint and dashboard unit tests.
+
+GitHub Actions validates pushes and pull requests and scans the dashboard image.
+Main branch pushes and manual runs exercise a disposable node from minimal
+through full. Weekly maintenance checks version drift and tests an upgrade
+from the pinned baseline in `.github/workflows/integration.yml`. The CI root
+is ephemeral. Browser checks bypass host trust in CI while curl and HTTP
+database tests verify the generated chain explicitly.
+
 ## Troubleshooting
 
 Check the overall state:
 
 ```sh
-make status
+make health
+make diagnose
+export KUBECONFIG="$PWD/.state/local-dev.kubeconfig"
 kubectl get certificate,certificaterequest -A
 kubectl get events -A --sort-by=.lastTimestamp
 ```

@@ -14,3 +14,10 @@ metadata:
   name: dashboard
   labels:
     policy.localdev/enabled: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: applications
+  labels:
+    policy.localdev/enabled: "true"

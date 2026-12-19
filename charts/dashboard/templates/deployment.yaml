@@ -12,11 +12,17 @@ spec:
       app.kubernetes.io/name: dashboard
   template:
     metadata:
+      annotations:
+        localdev/image-id: {{ .Values.image.id | default .Values.image.tag | quote }}
       labels:
         {{- include "dashboard.labels" . | nindent 8 }}
     spec:
       containers:
         - env:
+            - name: KUBE_CONTEXT
+              value: {{ .Values.kubeContext | quote }}
+            - name: OTEL_SDK_DISABLED
+              value: {{ eq .Values.profile "minimal" | quote }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otelEndpoint | quote }}
             - name: OTEL_SERVICE_NAME

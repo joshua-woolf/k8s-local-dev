@@ -50,3 +50,8 @@ test('rejects unknown profiles before accessing Kubernetes', async () => {
     error => error.statusCode === 404 && error.message === 'Unknown credential profile',
   )
 })
+
+test('rejects inherited object keys as profile names', async () => {
+  const service = new CredentialsService({})
+  await assert.rejects(service.getCredentials('constructor'), error => error.statusCode === 404)
+})

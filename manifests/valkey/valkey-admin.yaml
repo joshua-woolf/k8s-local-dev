@@ -103,7 +103,7 @@ metadata:
   name: valkey-admin
   namespace: data
   annotations:
-    cert-manager.io/cluster-issuer: local-dev-ca
+    cert-manager.io/cluster-issuer: local-dev-intermediate
     localdev.dashboard/enabled: "true"
     localdev.dashboard/name: Valkey Admin
     localdev.dashboard/category: Data tools

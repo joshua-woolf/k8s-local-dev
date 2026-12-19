@@ -1,0 +1,10 @@
+name: Local platform prerequisites
+description: Use the same mise.toml as local development
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+      with:
+        version: 2026.12.12
+    - shell: bash
+      run: make tools

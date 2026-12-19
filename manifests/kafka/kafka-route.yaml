@@ -9,5 +9,5 @@ spec:
   routes:
     - match: HostSNI(`*`)
       services:
-        - name: kafka-kafka-bootstrap
+        - name: kafka-kafka-external-bootstrap
           port: 9094

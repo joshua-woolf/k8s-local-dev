@@ -28,6 +28,7 @@ releases:
     version: 43.3.0
     labels:
       profile: core
+      minimal: "true"
     values:
       - values/traefik.yaml
     hooks: &syncChartCRDs
@@ -47,6 +48,7 @@ releases:
     version: v1.21.3
     labels:
       profile: core
+      minimal: "true"
     values:
       - values/cert-manager.yaml
 
@@ -87,6 +89,7 @@ releases:
     version: 0.30.0
     labels:
       profile: core
+      minimal: "true"
     values:
       - values/cloudnative-pg.yaml
 

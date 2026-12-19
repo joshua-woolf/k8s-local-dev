@@ -485,3 +485,43 @@ code {
     transition-duration: 0.01ms !important;
   }
 }
+
+.overview, .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.overview { margin-bottom: 16px; }
+.tile {
+  flex: 1 1 170px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.tile meter { width: 100%; grid-column: 1 / -1; }
+.tile meter::-webkit-meter-optimum-value { background: var(--accent); }
+.tools a { text-decoration: none; }
+dialog {
+  width: min(92vw, 960px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-strong);
+  color: var(--text);
+}
+dialog::backdrop { background: #071e22aa; }
+dialog h2 { font-size: 1rem; overflow-wrap: anywhere; }
+dialog pre {
+  background: #111514;
+  color: #edf2ef;
+  padding: 16px;
+  border-radius: 12px;
+  height: 55vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

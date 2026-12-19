@@ -1,0 +1,16 @@
+name: example
+image: local/example:dev
+imageId: ""
+port: 8080
+ingress:
+  enabled: true
+dependencies:
+  postgres: false
+  kafka: false
+  valkey: false
+observability:
+  enabled: true
+healthPath: /healthz
+resources:
+  requests: {cpu: 50m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 384Mi}

@@ -289,3 +289,5 @@ cache
 secrets
 temp
 **/test-results
+
+__pycache__/

@@ -103,3 +103,28 @@ test('uses an explicitly advertised host endpoint without constructing commands'
 
   assert.deepEqual(item.connections, [{ label: 'KAFKA', endpoint: 'kafka.k8s.localhost:9094' }])
 })
+
+test('includes certificate health, a pod failure reason and application log targets', async () => {
+  const service = createService({
+    ingresses: [{
+      metadata: { name: 'demo', namespace: 'applications', annotations: { 'localdev.dashboard/enabled': 'true' } },
+      spec: {
+        rules: [{ host: 'demo.k8s.localhost', http: { paths: [{ backend: { service: { name: 'demo' } } }] } }],
+        tls: [{ hosts: ['demo.k8s.localhost'] }],
+      },
+    }],
+  })
+  service.coreApi.listNamespacedPod = async () => ({ items: [{
+    metadata: { name: 'demo-1', labels: { 'localdev.app': 'demo' } },
+    status: { containerStatuses: [{ state: { waiting: { reason: 'ImagePullBackOff' } } }] },
+  }] })
+  service.customApi = { listClusterCustomObject: async () => ({ items: [{
+    metadata: { namespace: 'applications' }, spec: { dnsNames: ['demo.k8s.localhost'] },
+    status: { conditions: [{ type: 'Ready', status: 'False', reason: 'Issuing' }] },
+  }] }) }
+  const [item] = await service.getDashboardItems()
+  assert.deepEqual(item.logs, ['demo-1'])
+  assert.equal(item.reason, 'ImagePullBackOff')
+  assert.equal(item.certificate.ready, false)
+  assert.equal(item.certificate.reason, 'Issuing')
+})
