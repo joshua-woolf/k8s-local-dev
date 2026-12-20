@@ -1,25 +1,9 @@
-import globals from 'globals'
 import js from '@eslint/js'
+import tseslint from 'typescript-eslint'
 
 export default [
+  { ignores: ['dist', 'playwright-report', 'test-results'] },
   js.configs.recommended,
-  {
-    files: ['server/**/*.js', 'tests/**/*.js', '*.config.js'],
-    languageOptions: {
-      ecmaVersion: 2025,
-      sourceType: 'module',
-      globals: {
-        ...globals.node,
-      },
-    },
-    rules: {
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-    },
-  },
-  {
-    files: ['server/public/script.js'],
-    languageOptions: {
-      globals: globals.browser,
-    },
-  },
+  ...tseslint.configs.recommended,
+  { rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] } },
 ]

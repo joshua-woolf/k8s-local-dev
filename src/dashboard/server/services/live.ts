@@ -1,8 +1,10 @@
+import type { Request, Response } from 'express'
+import type { Overview } from '../../api.ts'
 import { KubeConfig, Watch } from '@kubernetes/client-node'
 import { readFile } from 'node:fs/promises'
 import { get } from 'node:https'
 import { pipeline } from 'node:stream'
-import { KubernetesService } from './kubernetes.js'
+import { KubernetesService } from './kubernetes.ts'
 
 const paths = [
   '/api/v1/services', '/apis/networking.k8s.io/v1/ingresses',
@@ -10,30 +12,39 @@ const paths = [
   '/api/v1/namespaces/applications/pods',
 ]
 
+interface Subscriber {
+  set(headers: Record<string, string>): void
+  once(event: 'close', callback: () => void): void
+  write(value: string): void
+  end(): void
+}
+
 // Share a single set of Kubernetes watches across tabs. Send invalidations only.
 export class Changes {
-  constructor(watcher) {
-    this.watcher = watcher
-    this.clients = new Set()
-    this.controllers = new Set()
-  }
+  private clients = new Set<Subscriber>()
+  private controllers = new Set<AbortController>()
+  private timer?: NodeJS.Timeout
+  private heartbeat?: NodeJS.Timeout
+  private closed = false
+
+  constructor(private watcher: Pick<Watch, 'watch'>) {}
 
   notify() {
     if (this.timer) return
     this.timer = setTimeout(() => {
-      this.timer = null
+      this.timer = undefined
       for (const client of this.clients) client.write('data: refresh\n\n')
     }, 350)
   }
 
-  async watch(path) {
+  async watch(path: string) {
     if (this.closed) return
-    let controller
+    let controller: AbortController | undefined
     let ended = false
     const done = () => {
       if (ended) return
       ended = true
-      this.controllers.delete(controller)
+      if (controller) this.controllers.delete(controller)
       if (!this.closed) setTimeout(() => this.watch(path), 3000).unref()
     }
     try {
@@ -45,7 +56,7 @@ export class Changes {
     catch { done() }
   }
 
-  subscribe(res) {
+  subscribe(res: Subscriber) {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
     res.write('data: refresh\n\n')
     this.clients.add(res)
@@ -67,8 +78,8 @@ export class Changes {
   }
 }
 
-let changes
-export function events(_req, res) {
+let changes: Changes | undefined
+export function events(_req: Request, res: Response) {
   if (!changes) {
     const config = new KubeConfig()
     config.loadFromCluster()
@@ -77,13 +88,13 @@ export function events(_req, res) {
   changes.subscribe(res)
 }
 
-const streams = new Set()
+const streams = new Set<Response>()
 export function closeStreams() {
   changes?.close()
   for (const res of streams) res.end()
 }
 
-export async function logs(req, res) {
+export async function logs(req: Request<{ pod: string }>, res: Response) {
   const pod = req.params.pod
   const items = await new KubernetesService().getDashboardItems()
   if (!items.some(item => item.logs?.includes(pod))) return res.sendStatus(404)
@@ -116,14 +127,16 @@ const queries = {
   memory: '100 * (1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))',
   storage: '100 * (1 - sum(node_filesystem_avail_bytes{mountpoint="/var"}) / sum(node_filesystem_size_bytes{mountpoint="/var"}))',
 }
-export async function overview(_req, res) {
-  const metrics = {}
+export async function overview(_req: Request, res: Response) {
+  const metrics: Overview['metrics'] = {}
   if (process.env.OTEL_SDK_DISABLED !== 'true') {
-    await Promise.all(Object.entries(queries).map(async ([name, query]) => {
+    await Promise.all((Object.keys(queries) as (keyof typeof queries)[]).map(async name => {
+      const query = queries[name]
       try {
         const response = await fetch('http://otel-lgtm.observability:9090/api/v1/query?query=' + encodeURIComponent(query),
           { signal: AbortSignal.timeout(2500) })
-        const value = Number((await response.json()).data.result[0]?.value[1])
+        const result = await response.json() as { data: { result: { value: [number, string] }[] } }
+        const value = Number(result.data.result[0]?.value[1])
         if (Number.isFinite(value)) metrics[name] = Math.round(value)
       }
       catch { /* Discovery is still useful when telemetry is starting. */ }

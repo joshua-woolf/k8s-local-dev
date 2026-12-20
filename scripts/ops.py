@@ -80,6 +80,7 @@ def doctor():
         for cmd, minimum in [
             (("helm", "version", "--short"), (4, 0)),
             (("helmfile", "--version"), (1, 0)),
+            (("bun", "--version"), (1, 4)),
             (("node", "--version"), (22, 13)),
             (("kind", "version"), (0, 33)),
         ]:

@@ -1,9 +1,15 @@
+import type { Credentials } from '../../api.ts'
 import { CoreV1Api, KubeConfig } from '@kubernetes/client-node'
-import { ErrorResponse } from '../middleware/errorHandler.js'
+import { ErrorResponse } from '../middleware/errorHandler.ts'
 
 const secretNamespace = 'data'
 
-const credentialProfiles = Object.freeze({
+interface Profile {
+  secretName?: string
+  fields: ({ label: string; sensitive?: boolean } & ({ key: string } | { value: string }))[]
+}
+
+const credentialProfiles: Readonly<Record<string, Profile>> = Object.freeze({
   clickhouse: {
     secretName: 'clickhouse-credentials',
     fields: [
@@ -46,18 +52,16 @@ const credentialProfiles = Object.freeze({
   },
 })
 
-function secretData(response) {
-  return response?.data || response?.body?.data || {}
-}
-
-function decodeSecretValue(data, key) {
+function decodeSecretValue(data: Record<string, string>, key: string) {
   const encoded = data[key]
   if (!encoded) throw new Error(`Credential Secret is missing the ${key} field`)
   return Buffer.from(encoded, 'base64').toString('utf8')
 }
 
 class CredentialsService {
-  constructor(coreApi) {
+  private coreApi: Pick<CoreV1Api, 'readNamespacedSecret'>
+
+  constructor(coreApi?: Pick<CoreV1Api, 'readNamespacedSecret'>) {
     if (coreApi) {
       this.coreApi = coreApi
       return
@@ -68,17 +72,17 @@ class CredentialsService {
     this.coreApi = kubeConfig.makeApiClient(CoreV1Api)
   }
 
-  async getCredentials(profileName) {
+  async getCredentials(profileName: string): Promise<Credentials> {
     const profile = credentialProfiles[profileName]
     if (!Object.hasOwn(credentialProfiles, profileName)) throw new ErrorResponse('Unknown credential profile', 404)
 
-    let data = {}
+    let data: Record<string, string> = {}
     if (profile.secretName) {
       const secret = await this.coreApi.readNamespacedSecret({
         name: profile.secretName,
         namespace: secretNamespace,
       })
-      data = secretData(secret)
+      data = secret.data ?? {}
     }
 
     return {
@@ -86,7 +90,7 @@ class CredentialsService {
       fields: profile.fields.map(field => ({
         label: field.label,
         sensitive: field.sensitive || false,
-        value: field.value ?? decodeSecretValue(data, field.key),
+        value: 'value' in field ? field.value : decodeSecretValue(data, field.key),
       })),
     }
   }

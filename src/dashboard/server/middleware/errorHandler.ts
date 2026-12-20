@@ -1,15 +1,17 @@
+import type { ErrorRequestHandler } from 'express'
 import { trace, SpanStatusCode } from '@opentelemetry/api'
 
 class ErrorResponse extends Error {
-  constructor(message, statusCode) {
+  status: string
+
+  constructor(message: string, public statusCode: number) {
     super(message)
-    this.statusCode = statusCode
     this.status = `${statusCode}`.startsWith('4') ? 'fail' : 'error'
     Error.captureStackTrace(this, this.constructor)
   }
 }
 
-const errorHandler = (err, _req, res, _next) => {
+const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   const statusCode = err.statusCode || 500
   const span = trace.getActiveSpan()
   span?.recordException(err)

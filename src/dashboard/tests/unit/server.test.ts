@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { DashboardServer } from '../../server/server.js'
+import { test, onTestFinished } from 'bun:test'
+import { createApp } from '../../server/server.ts'
 
-test('serves health, API, and browser security headers', async (context) => {
-  const controller = (_req, res) => res.json([{ name: 'Dashboard' }])
-  const credentials = (req, res) => {
-    res.setHeader('Cache-Control', 'no-store')
-    res.json({ profile: req.params.profile })
-  }
-  const dashboard = new DashboardServer({ controller, credentials })
-  dashboard.port = 0
-  const httpServer = await dashboard.start()
-  context.after(() => dashboard.shutdown(httpServer))
-  const { port } = httpServer.address()
+test('serves health, API, and browser security headers', async () => {
+  const app = createApp({
+    services: (_req, res) => res.json([{ name: 'Dashboard' }]),
+    credentials: (req, res) => {
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({ profile: req.params.profile })
+    },
+  })
+  const server = app.listen(0, '127.0.0.1')
+  onTestFinished(() => { server.close() })
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const { port } = address
 
   const healthResponse = await fetch(`http://127.0.0.1:${port}/healthz`)
   const apiResponse = await fetch(`http://127.0.0.1:${port}/api/services`)

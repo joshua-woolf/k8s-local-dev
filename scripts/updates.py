@@ -62,9 +62,7 @@ def main():
             capture=True,
         )
         print(lock, sorted(set(available.splitlines()) - current))
-    status = run("npm", "--prefix", "src/dashboard", "outdated", "--package-lock-only", check=False)
-    if status > 1:
-        raise SystemExit(status)
+    run("bun", "outdated", "--cwd", "src/dashboard")
 
 
 if __name__ == "__main__":

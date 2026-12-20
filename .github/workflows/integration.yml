@@ -30,7 +30,6 @@ jobs:
           for app in postgres clickhouse valkey kafka dashboard pgadmin kafbat grafana valkey-ui orders-api; do
             echo "127.0.0.1 $app.k8s.localhost" | sudo tee -a /etc/hosts
           done
-          npm ci --prefix src/dashboard
       - name: Exercise lightweight profiles
         if: ${{ !inputs.upgrade }}
         run: |

@@ -1,8 +1,11 @@
+import type { V1Ingress, V1Service, V1EndpointSlice } from '@kubernetes/client-node'
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { KubernetesService } from '../../server/services/kubernetes.js'
+import { test } from 'bun:test'
+import { KubernetesService } from '../../server/services/kubernetes.ts'
 
-function createService({ ingresses = [], services = [], endpointSlices = [] } = {}) {
+function createService({ ingresses = [], services = [], endpointSlices = [] }: {
+  ingresses?: V1Ingress[]; services?: V1Service[]; endpointSlices?: V1EndpointSlice[]
+} = {}) {
   return new KubernetesService({
     networkingApi: { listIngressForAllNamespaces: async () => ({ items: ingresses }) },
     coreApi: { listServiceForAllNamespaces: async () => ({ items: services }) },
@@ -26,7 +29,7 @@ test('returns only explicitly enabled ingresses with endpoint readiness', async 
         spec: {
           rules: [{
             host: 'dashboard.k8s.localhost',
-            http: { paths: [{ backend: { service: { name: 'dashboard' } } }] },
+            http: { paths: [{ pathType: 'Prefix', backend: { service: { name: 'dashboard' } } }] },
           }],
           tls: [{ hosts: ['dashboard.k8s.localhost'] }],
         },
@@ -34,11 +37,12 @@ test('returns only explicitly enabled ingresses with endpoint readiness', async 
       { metadata: { name: 'private', namespace: 'dashboard' }, spec: { rules: [] } },
     ],
     endpointSlices: [{
+      addressType: 'IPv4',
       metadata: {
         namespace: 'dashboard',
         labels: { 'kubernetes.io/service-name': 'dashboard' },
       },
-      endpoints: [{ conditions: { ready: true } }],
+      endpoints: [{ addresses: [], conditions: { ready: true } }],
     }],
   })
 
@@ -66,11 +70,12 @@ test('builds port-forward instructions for annotated cluster services', async ()
       spec: { ports: [{ name: 'postgresql', port: 5432 }] },
     }],
     endpointSlices: [{
+      addressType: 'IPv4',
       metadata: {
         namespace: 'data',
         labels: { 'kubernetes.io/service-name': 'postgres-rw' },
       },
-      endpoints: [{ conditions: {} }],
+      endpoints: [{ addresses: [], conditions: {} }],
     }],
   })
 
@@ -78,6 +83,7 @@ test('builds port-forward instructions for annotated cluster services', async ()
 
   assert.equal(item.status, 'ready')
   assert.equal(item.connections[0].endpoint, 'postgres-rw.data.svc.cluster.local:5432')
+  assert.ok(item.connections[0].command)
   assert.match(item.connections[0].command, /port-forward service\/postgres-rw 5432:5432$/)
 })
 
@@ -109,14 +115,14 @@ test('includes certificate health, a pod failure reason and application log targ
     ingresses: [{
       metadata: { name: 'demo', namespace: 'applications', annotations: { 'localdev.dashboard/enabled': 'true' } },
       spec: {
-        rules: [{ host: 'demo.k8s.localhost', http: { paths: [{ backend: { service: { name: 'demo' } } }] } }],
+        rules: [{ host: 'demo.k8s.localhost', http: { paths: [{ pathType: 'Prefix', backend: { service: { name: 'demo' } } }] } }],
         tls: [{ hosts: ['demo.k8s.localhost'] }],
       },
     }],
   })
   service.coreApi.listNamespacedPod = async () => ({ items: [{
     metadata: { name: 'demo-1', labels: { 'localdev.app': 'demo' } },
-    status: { containerStatuses: [{ state: { waiting: { reason: 'ImagePullBackOff' } } }] },
+    status: { containerStatuses: [{ image: 'demo', imageID: '', name: 'app', ready: false, restartCount: 0, state: { waiting: { reason: 'ImagePullBackOff' } } }] },
   }] })
   service.customApi = { listClusterCustomObject: async () => ({ items: [{
     metadata: { namespace: 'applications' }, spec: { dnsNames: ['demo.k8s.localhost'] },
@@ -125,6 +131,7 @@ test('includes certificate health, a pod failure reason and application log targ
   const [item] = await service.getDashboardItems()
   assert.deepEqual(item.logs, ['demo-1'])
   assert.equal(item.reason, 'ImagePullBackOff')
+  assert.ok(item.certificate)
   assert.equal(item.certificate.ready, false)
   assert.equal(item.certificate.reason, 'Issuing')
 })

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { CredentialsService } from '../../server/services/credentials.js'
+import { test } from 'bun:test'
+import { CredentialsService } from '../../server/services/credentials.ts'
 
 test('reads only the allowlisted Secret for a credential profile', async () => {
-  const calls = []
+  const calls: unknown[] = []
   const coreApi = {
-    readNamespacedSecret: async (request) => {
+    readNamespacedSecret: async (request: { name: string; namespace: string }) => {
       calls.push(request)
       return {
         data: {
@@ -47,11 +47,11 @@ test('rejects unknown profiles before accessing Kubernetes', async () => {
 
   await assert.rejects(
     service.getCredentials('arbitrary-secret'),
-    error => error.statusCode === 404 && error.message === 'Unknown credential profile',
+    { statusCode: 404, message: 'Unknown credential profile' },
   )
 })
 
 test('rejects inherited object keys as profile names', async () => {
-  const service = new CredentialsService({})
-  await assert.rejects(service.getCredentials('constructor'), error => error.statusCode === 404)
+  const service = new CredentialsService({ readNamespacedSecret: async () => assert.fail() })
+  await assert.rejects(service.getCredentials('constructor'), { statusCode: 404 })
 })

@@ -221,7 +221,7 @@ load: ## Load IMAGE into the Kind cluster
 
 test: tools ## Run operator and dashboard tests
 	@$(PY) -m unittest discover -s scripts -p 'test_*.py'
-	cd src/dashboard && npm_config_cache="$(CURDIR)/.state/npm-cache" npm ci && npm run lint && npm test
+	cd src/dashboard && bun install --frozen-lockfile && bun run lint && bun run typecheck && bun test && bun run build
 
 validate: tools ## Render and validate charts, manifests, scripts, and dashboard code
 	@mkdir -p .rendered
@@ -238,9 +238,9 @@ validate: tools ## Render and validate charts, manifests, scripts, and dashboard
 smoke: tools require-ca ## Test the selected profile with real clients and Chrome
 	@./scripts/smoke-test.sh
 	@$(PY) scripts/data.py smoke
-	@test -x src/dashboard/node_modules/.bin/playwright || (cd src/dashboard && npm ci)
+	@cd src/dashboard && bun install --frozen-lockfile
 	@features="$$($(OPS) features)" && cd src/dashboard && FEATURES="$$features" NODE_EXTRA_CA_CERTS="$(CA_ROOT)/rootCA.pem" \
-		PLAYWRIGHT_CHANNEL="$(PLAYWRIGHT_CHANNEL)" npm run test:smoke
+		PLAYWRIGHT_CHANNEL="$(PLAYWRIGHT_CHANNEL)" bun run test:smoke
 
 reset: ## Delete the cluster and all local cluster data (requires CONFIRM=1)
 	@test "$(CONFIRM)" = "1" || { echo "This deletes the cluster and every PVC. Re-run as: make reset CONFIRM=1"; exit 1; }

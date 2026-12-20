@@ -1,0 +1,61 @@
+@import "tailwindcss" source("./");
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--accent);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: #f7f9fc;
+    --foreground: #142036;
+    --card: #fff;
+    --primary: #255ddd;
+    --muted-foreground: #586980;
+    --accent: #edf2f9;
+    --border: #dce3ee;
+    --success: #087951;
+    --destructive: #bc402c;
+  }
+  .dark {
+    color-scheme: dark;
+    --background: #0e1420;
+    --foreground: #eaf0fa;
+    --card: #161f30;
+    --primary: #8ab2ff;
+    --muted-foreground: #a3b4ca;
+    --accent: #233049;
+    --border: #303d55;
+    --success: #5edcb0;
+    --destructive: #ff9582;
+  }
+  * { @apply border-border; }
+  body { @apply bg-background font-sans text-foreground antialiased; }
+  button:enabled { cursor: pointer; }
+  progress { @apply h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted; }
+  progress::-webkit-progress-bar { background: transparent; }
+  progress::-webkit-progress-value { background: currentColor; border-radius: 1rem; }
+  progress::-moz-progress-bar { background: currentColor; border-radius: 1rem; }
+}

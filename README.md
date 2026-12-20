@@ -172,7 +172,7 @@ make up
 | `make resources` | Compare live CPU and memory usage with requests and limits, plus available volume stats |
 | `make diff` | Preview changes to active workload manifests and the dashboard chart using installed release values |
 | `make versions` | Print pinned charts and node image plus installed releases and running images |
-| `make check-updates` | Check charts, pinned image tags, npm and both Python dependency sets |
+| `make check-updates` | Check charts, pinned image tags, dashboard packages and both Python dependency sets |
 | `make seed` / `make verify-data` | Write repeatable fixtures or verify previously seeded data |
 | `make backup` / `make restore BACKUP=<id> CONFIRM=1` | Transfer application data using a local backup |
 | `make trust` | Generate the project CA and install it with mkcert |
@@ -185,7 +185,7 @@ make up
 | `make ports` | Print data-service host endpoints |
 | `make credentials` | Print generated UI and data-service credentials |
 | `make status` | Show nodes, Helm releases, pods, and ingresses |
-| `make test` | Run operator tests, dashboard lint and unit tests |
+| `make test` | Run operator tests, dashboard lint, type checks, unit tests and a production build |
 | `make validate` | Render and schema-check every deployment input |
 | `make smoke` | Test the running cluster and dashboard in Chrome |
 | `make reset CONFIRM=1` | Delete the cluster and every local PVC |
@@ -259,10 +259,39 @@ The vendored JSON, exact upstream revisions, local compatibility notes, and
 checksums live in `manifests/observability/dashboards`, so recreating the cluster
 is deterministic and does not require an internet connection at deploy time.
 
+## Dashboard development
+
+The [dashboard](src/dashboard) uses Bun for package management, unit tests
+and the TypeScript Express server. Vite builds the React client with Tailwind
+CSS, shadcn/ui and Lucide icons. The client and server share the API types
+in [api.ts](src/dashboard/api.ts). Node remains a development dependency for
+Playwright and other CLI tools. The production image runs Bun as a non-root
+user and serves the compiled assets and API from the same origin.
+
+For UI development, start a cluster with any profile, then run the following
+from the repository root with mise activated.
+
+```sh
+cd src/dashboard
+bun install --frozen-lockfile
+NODE_EXTRA_CA_CERTS="$PWD/../../.state/mkcert/rootCA.pem" bun run dev
+```
+
+Open the loopback URL printed by Vite. It proxies `/api` to the running
+HTTPS dashboard, including live updates and credential requests. Keep the
+development server on loopback. Run `make dashboard` from the repository
+root to deploy client or server changes to the cluster.
+
+For a cluster-free check, run `make test` from the repository root, then
+`cd src/dashboard && bun run test:ui`. Playwright starts the Bun server,
+loads the production build in Chrome and intercepts the dashboard API
+responses with test fixtures. Use `make smoke` to exercise a running cluster.
+
 ## Dashboard discovery and credentials
 
 Kubernetes watches and a shared server-sent events stream refresh the service
-cards. The dashboard shows readiness, TLS expiry and application failure reasons.
+list. Search by service, namespace or endpoint and filter by readiness.
+The dashboard shows readiness, TLS expiry and application failure reasons.
 Core and full clusters also show node CPU, memory and /var disk usage from
 Prometheus, refreshed every 20 seconds. Grafana Explore links open metrics,
 logs and traces. The Live logs action follows the last 80 lines and new output
@@ -436,7 +465,7 @@ objects and CRDs against the pinned Kubernetes release, and checks custom
 resources against the rendered operator schemas. Gatekeeper constraints are
 matched to their templates and checked with a server-side dry run during full
 smoke testing. The command also runs ShellCheck, Grafana checksums, Python
-unit tests, ESLint and dashboard unit tests.
+unit tests, ESLint, TypeScript checks, Bun unit tests and the Vite production build.
 
 GitHub Actions validates pushes and pull requests and scans the dashboard image.
 Main branch pushes and manual runs exercise a disposable node from minimal

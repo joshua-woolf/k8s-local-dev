@@ -1,21 +1,36 @@
+import type { V1EndpointSlice, V1Ingress, V1Service, V1ObjectMeta } from '@kubernetes/client-node'
+import type { Service } from '../../api.ts'
 import { CoreV1Api, CustomObjectsApi, DiscoveryV1Api, KubeConfig, NetworkingV1Api } from '@kubernetes/client-node'
 import { trace } from '@opentelemetry/api'
 
 const annotationPrefix = 'localdev.dashboard/'
 
-function responseItems(response) {
-  return response?.items || response?.body?.items || []
+interface Certificate {
+  metadata: V1ObjectMeta
+  spec: { dnsNames?: string[] }
+  status?: { notAfter?: string; conditions?: { type: string; status: string; reason?: string }[] }
 }
 
-function annotationsFor(resource) {
+interface Clients {
+  networkingApi: Pick<NetworkingV1Api, 'listIngressForAllNamespaces'>
+  coreApi: Pick<CoreV1Api, 'listServiceForAllNamespaces'> & Partial<Pick<CoreV1Api, 'listNamespacedPod'>>
+  discoveryApi: Pick<DiscoveryV1Api, 'listEndpointSliceForAllNamespaces'>
+  customApi?: Pick<CustomObjectsApi, 'listClusterCustomObject'>
+}
+
+type Resource = { metadata?: V1ObjectMeta }
+type EndpointIndex = Map<string, { ready: number; total: number }>
+
+function annotationsFor(resource: Resource) {
   return resource?.metadata?.annotations || {}
 }
 
-function isEnabled(resource) {
+function isEnabled(resource: Resource) {
   return annotationsFor(resource)[`${annotationPrefix}enabled`] === 'true'
 }
 
-function displayMetadata(resource) {
+function displayMetadata(resource: Resource) {
+  if (!resource.metadata?.name || !resource.metadata.namespace) throw new Error('Missing Kubernetes resource identity')
   const annotations = annotationsFor(resource)
   return {
     name: annotations[`${annotationPrefix}name`] || resource.metadata.name,
@@ -28,8 +43,14 @@ function displayMetadata(resource) {
 }
 
 class KubernetesService {
-  constructor(clients = {}) {
-    if (clients.networkingApi && clients.coreApi && clients.discoveryApi) {
+  networkingApi: Clients['networkingApi']
+  coreApi: Clients['coreApi']
+  discoveryApi: Clients['discoveryApi']
+  customApi?: Clients['customApi']
+
+  constructor(clients?: Clients) {
+    if (clients) {
+      this.customApi = clients.customApi
       this.networkingApi = clients.networkingApi
       this.coreApi = clients.coreApi
       this.discoveryApi = clients.discoveryApi
@@ -53,12 +74,13 @@ class KubernetesService {
       this.coreApi.listNamespacedPod?.({ namespace: 'applications', labelSelector: 'localdev.app' }),
     ])
 
-    const endpointIndex = this.buildEndpointIndex(responseItems(endpointSliceResponse))
-    const ingresses = responseItems(ingressResponse)
+    const certificates: Certificate[] = certs?.items ?? []
+    const endpointIndex = this.buildEndpointIndex(endpointSliceResponse.items)
+    const ingresses = ingressResponse.items
       .filter(isEnabled)
       .map(ingress => this.ingressItem(ingress, endpointIndex))
     const services = this.deduplicateServices(
-      responseItems(serviceResponse)
+      serviceResponse.items
         .filter(isEnabled)
         .map(service => this.serviceItem(service, endpointIndex)),
     )
@@ -67,7 +89,7 @@ class KubernetesService {
       .sort((left, right) => left.category.localeCompare(right.category) || left.name.localeCompare(right.name))
 
     for (const item of items) {
-      const cert = responseItems(certs).find(c => c.metadata.namespace === item.namespace &&
+      const cert = certificates.find(c => c.metadata.namespace === item.namespace &&
         c.spec.dnsNames?.some(host => item.urls.includes('https://' + host)))
       if (cert) {
         const ready = cert.status?.conditions?.find(c => c.type === 'Ready')
@@ -75,10 +97,10 @@ class KubernetesService {
       }
       if (item.status === 'unavailable') item.reason = 'No ready backend endpoints'
       if (item.namespace !== 'applications') continue
-      const appPods = responseItems(pods).filter(p => p.metadata.labels['localdev.app'] === item.resourceName)
-      item.logs = appPods.map(p => p.metadata.name)
+      const appPods = (pods?.items ?? []).filter(p => p.metadata?.labels?.['localdev.app'] === item.resourceName)
+      item.logs = appPods.map(p => p.metadata?.name).filter(name => name !== undefined)
       const waiting = appPods.flatMap(p => p.status?.containerStatuses || []).find(c => c.state?.waiting)
-      if (waiting) item.reason = waiting.state.waiting.reason
+      if (waiting) item.reason = waiting.state?.waiting?.reason
       else if (!appPods.length && item.status === 'unavailable') item.reason = 'No running application pods'
     }
 
@@ -89,8 +111,8 @@ class KubernetesService {
     return items
   }
 
-  buildEndpointIndex(endpointSlices) {
-    const index = new Map()
+  buildEndpointIndex(endpointSlices: V1EndpointSlice[]) {
+    const index: EndpointIndex = new Map()
     for (const endpointSlice of endpointSlices) {
       const namespace = endpointSlice.metadata?.namespace
       const serviceName = endpointSlice.metadata?.labels?.['kubernetes.io/service-name']
@@ -107,16 +129,17 @@ class KubernetesService {
     return index
   }
 
-  ingressItem(ingress, endpointIndex) {
+  ingressItem(ingress: V1Ingress, endpointIndex: EndpointIndex): Service {
     const metadata = displayMetadata(ingress)
     const tlsHosts = new Set((ingress.spec?.tls || []).flatMap(tls => tls.hosts || []))
     const rules = ingress.spec?.rules || []
     const urls = rules
-      .filter(rule => rule.host)
-      .map(rule => `${tlsHosts.has(rule.host) ? 'https' : 'http'}://${rule.host}`)
+      .map(rule => rule.host)
+      .filter(host => host !== undefined)
+      .map(host => `${tlsHosts.has(host) ? 'https' : 'http'}://${host}`)
     const backendServices = rules.flatMap(rule => rule.http?.paths || [])
       .map(path => path.backend?.service?.name)
-      .filter(Boolean)
+      .filter(name => name !== undefined)
 
     return {
       ...metadata,
@@ -128,7 +151,7 @@ class KubernetesService {
     }
   }
 
-  serviceItem(service, endpointIndex) {
+  serviceItem(service: V1Service, endpointIndex: EndpointIndex): Service {
     const metadata = displayMetadata(service)
     const annotations = annotationsFor(service)
     const host = annotations[`${annotationPrefix}host`]
@@ -163,15 +186,15 @@ class KubernetesService {
     }
   }
 
-  statusForServices(namespace, serviceNames, endpointIndex) {
+  statusForServices(namespace: string, serviceNames: string[], endpointIndex: EndpointIndex): Service['status'] {
     if (serviceNames.length === 0) return 'unknown'
     return serviceNames.every((serviceName) => {
       return (endpointIndex.get(`${namespace}/${serviceName}`)?.ready || 0) > 0
     }) ? 'ready' : 'unavailable'
   }
 
-  deduplicateServices(services) {
-    const deduplicated = new Map()
+  deduplicateServices(services: Service[]) {
+    const deduplicated = new Map<string, Service>()
     const preferred = [...services].sort((left, right) => {
       const leftRank = left.resourceName.endsWith('-rw') ? 0 : 1
       const rightRank = right.resourceName.endsWith('-rw') ? 0 : 1
@@ -188,4 +211,4 @@ class KubernetesService {
   }
 }
 
-export { KubernetesService, annotationPrefix, responseItems }
+export { KubernetesService, annotationPrefix }
