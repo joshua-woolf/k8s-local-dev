@@ -2,6 +2,7 @@ import type { V1EndpointSlice, V1Ingress, V1Service, V1ObjectMeta } from '@kuber
 import type { Service } from '../../api.ts'
 import { CoreV1Api, CustomObjectsApi, DiscoveryV1Api, KubeConfig, NetworkingV1Api } from '@kubernetes/client-node'
 import { trace } from '@opentelemetry/api'
+import { credentialProfiles } from './credentials.ts'
 
 const annotationPrefix = 'localdev.dashboard/'
 
@@ -32,11 +33,14 @@ function isEnabled(resource: Resource) {
 function displayMetadata(resource: Resource) {
   if (!resource.metadata?.name || !resource.metadata.namespace) throw new Error('Missing Kubernetes resource identity')
   const annotations = annotationsFor(resource)
+  const credentialProfile = annotations[`${annotationPrefix}credentials`] || null
   return {
     name: annotations[`${annotationPrefix}name`] || resource.metadata.name,
     category: annotations[`${annotationPrefix}category`] || 'Applications',
     description: annotations[`${annotationPrefix}description`] || '',
-    credentialProfile: annotations[`${annotationPrefix}credentials`] || null,
+    credentialProfile,
+    hasCredentials: credentialProfile !== null && Object.hasOwn(credentialProfiles, credentialProfile)
+      && Boolean(credentialProfiles[credentialProfile].secretName),
     namespace: resource.metadata.namespace,
     resourceName: resource.metadata.name,
   }

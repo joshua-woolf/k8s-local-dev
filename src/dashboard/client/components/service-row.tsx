@@ -115,7 +115,9 @@ export function ServiceRow({ service, grafana, onLogs }: Props) {
         ))}
       </div>
       <div className="min-w-0 space-y-2">
-        {service.credentialProfile && <CredentialPanel key={service.credentialProfile} profile={service.credentialProfile} />}
+        {service.hasCredentials && service.credentialProfile && (
+          <CredentialPanel key={service.credentialProfile} profile={service.credentialProfile} />
+        )}
         {grafana && <div className="flex flex-wrap gap-x-4 lg:justify-end"><Explore service={service} /></div>}
       </div>
     </article>

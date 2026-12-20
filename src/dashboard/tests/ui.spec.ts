@@ -4,7 +4,7 @@ import type { Service } from '../api'
 const dashboard: Service = {
   id: 'ingress:dashboard/dashboard', category: 'Applications', name: 'Dashboard',
   type: 'http', namespace: 'dashboard', resourceName: 'dashboard', status: 'ready',
-  description: 'Local cluster services and readiness', credentialProfile: 'none',
+  description: 'Local cluster services and readiness', credentialProfile: 'none', hasCredentials: false,
   urls: ['https://dashboard.k8s.localhost'], connections: [],
   certificate: { ready: true, expires: '2030-12-20T00:00:00Z' },
 }
@@ -17,7 +17,7 @@ const services: Service[] = [
   },
   {
     id: 'service:data/postgres-rw', category: 'Data', name: 'PostgreSQL', type: 'service',
-    namespace: 'data', resourceName: 'postgres-rw', status: 'ready', credentialProfile: 'postgres',
+    namespace: 'data', resourceName: 'postgres-rw', status: 'ready', credentialProfile: 'postgres', hasCredentials: true,
     description: 'Single-node PostgreSQL development database',
     urls: [], connections: [{ label: 'POSTGRESQL', endpoint: 'postgres.k8s.localhost:5432' }],
   },
@@ -75,6 +75,7 @@ test('credentials are fetched on demand and cleared on timeout and tab hide', as
   await page.goto('/')
   const card = page.getByRole('article').filter({ hasText: 'postgres-rw' })
   const reveal = card.getByRole('button', { name: 'Reveal credentials' })
+  await expect(page.getByRole('button', { name: 'Reveal credentials' })).toHaveCount(1)
   await expect(reveal).toBeVisible()
   expect(requests).toBe(0)
   await reveal.click()

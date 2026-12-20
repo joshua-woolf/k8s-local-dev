@@ -52,7 +52,23 @@ test('returns only explicitly enabled ingresses with endpoint readiness', async 
   assert.equal(items[0].name, 'Dashboard')
   assert.equal(items[0].status, 'ready')
   assert.equal(items[0].credentialProfile, 'none')
+  assert.equal(items[0].hasCredentials, false)
   assert.deepEqual(items[0].urls, ['https://dashboard.k8s.localhost'])
+})
+
+test('only advertises credentials for profiles backed by a Secret', async () => {
+  const profiles = ['clickhouse', 'pgadmin', 'postgres', 'valkey', 'grafana', 'none', 'unknown', 'constructor']
+  const service = createService({
+    services: profiles.map(name => ({
+      metadata: {
+        name, namespace: 'data',
+        annotations: { 'localdev.dashboard/enabled': 'true', 'localdev.dashboard/credentials': name },
+      },
+    })),
+  })
+  const items = await service.getDashboardItems()
+  assert.deepEqual(items.filter(item => item.hasCredentials).map(item => item.name),
+    ['clickhouse', 'pgadmin', 'postgres', 'valkey'])
 })
 
 test('builds port-forward instructions for annotated cluster services', async () => {
@@ -82,6 +98,7 @@ test('builds port-forward instructions for annotated cluster services', async ()
   const [item] = await service.getDashboardItems()
 
   assert.equal(item.status, 'ready')
+  assert.equal(item.hasCredentials, false)
   assert.equal(item.connections[0].endpoint, 'postgres-rw.data.svc.cluster.local:5432')
   assert.ok(item.connections[0].command)
   assert.match(item.connections[0].command, /port-forward service\/postgres-rw 5432:5432$/)

@@ -298,7 +298,8 @@ logs and traces. The Live logs action follows the last 80 lines and new output
 from application pods. Kubernetes log access is limited to `applications`.
 The dashboard can list and watch cert-manager Certificates across namespaces.
 
-Click `Reveal credentials` to fetch credentials. Service discovery responses
+Only services with a profile backed by a Kubernetes Secret show
+`Reveal credentials`. Clicking the button fetches the credentials. Service discovery responses
 and browser storage exclude credential values. The API uses a
 fixed profile allowlist, disables response caching, and can `get` only
 `postgres-app`, `clickhouse-credentials`, `pgadmin-credentials`, and

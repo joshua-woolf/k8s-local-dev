@@ -10,6 +10,7 @@ test('dashboard shows its own ready service card', async ({ page }) => {
   await expect(serviceCard).toBeVisible()
   await expect(serviceCard.locator('.service-name')).toHaveText('Dashboard')
   await expect(serviceCard.locator('.status-ready')).toBeVisible()
+  await expect(serviceCard.getByRole('button', { name: 'Reveal credentials' })).toHaveCount(0)
   await expect(serviceCard.getByRole('link', { name: 'https://dashboard.k8s.localhost' })).toBeVisible()
 })
 

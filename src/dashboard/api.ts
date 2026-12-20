@@ -13,6 +13,7 @@ export interface Service {
   urls: string[]
   connections: { label: string; endpoint: string; command?: string }[]
   credentialProfile: string | null
+  hasCredentials: boolean
 }
 
 export interface Credentials {
