@@ -8,7 +8,5 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup
-      - run: make validate
+      - run: make scan
       - run: cd src/dashboard && bun run test:ui
-      - run: docker build -t local/dashboard:ci -f src/dashboard/server.Dockerfile src/dashboard
-      - run: trivy image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 local/dashboard:ci

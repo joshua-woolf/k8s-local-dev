@@ -1,0 +1,27 @@
+workloads:
+  openbao:
+    image: openbao/openbao:2.7.3
+    title: OpenBao
+    description: Local KV secrets and application policies
+    host: secrets
+    port: 8200
+    command: [bao, server, -config=/etc/bao.hcl]
+    storage: {path: /openbao/file, size: 1Gi}
+    env:
+      BAO_ADDR: http://127.0.0.1:8200
+      BAO_API_ADDR: https://secrets.k8s.localhost
+      BAO_CLUSTER_ADDR: https://127.0.0.1:8201
+    config:
+      file: bao.hcl
+      path: /etc/bao.hcl
+      text: |
+        ui = true
+
+        listener "tcp" {
+          address = "0.0.0.0:8200"
+          tls_disable = true
+        }
+        storage "raft" {
+          node_id = "development"
+          path = "/openbao/file"
+        }

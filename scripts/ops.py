@@ -18,7 +18,14 @@ cluster = os.getenv("CLUSTER_NAME", "local-dev")
 context = os.getenv("KUBE_CONTEXT", f"kind-{cluster}")
 profile = os.getenv("PROFILE", "auto")
 optional = {"kafka", "clickhouse", "valkey"}
-profiles = {"minimal": set(), "core": {"core"}, "full": {"core", "policy"} | optional}
+core = {"core", "mailpit"}
+full = optional | {"garage", "nats", "temporal", "authentik", "openbao", "litellm", "argocd", "hoppscotch"}
+profiles = {
+    "baseline": optional | {"core", "policy"},
+    "minimal": set(),
+    "core": core,
+    "full": core | {"policy"} | full,
+}
 platform = yaml.safe_load(Path("helmfile.yaml").read_text())
 node = yaml.safe_load(Path("kind.yaml").read_text())["nodes"][0]
 
@@ -50,6 +57,8 @@ def secret(name, namespace="data"):
 
 def features():
     if profile != "auto":
+        if profile not in profiles:
+            raise SystemExit("Unknown PROFILE=" + profile)
         return profiles[profile].copy()
     current = get("configmap/local-dev-features", optional=True)
     if not current:
@@ -99,7 +108,7 @@ def doctor():
             raise SystemExit(
                 "Docker is unavailable. Start Rancher Desktop in Moby mode and check docker context ls."
             )
-        required = {"minimal": 4, "core": 8}.get(profile, 10)
+        required = {"minimal": 4, "core": 8, "full": 16}.get(profile, 10)
         print(f"Docker memory {memory:.1f} GiB (recommended {required} GiB)")
         if memory < required * 0.95:
             print("Warning: Docker memory below recommendation")
@@ -118,6 +127,10 @@ def documents(path):
 
 
 def reconcile(service, preview=False):
+    import addons
+
+    if service in addons.modules:
+        return addons.deploy(service, preview)
     docs = list(documents(service))
     for doc in docs:
         if doc["kind"] == "Deployment" and doc["metadata"]["name"] in ("otel-lgtm", "valkey-admin"):
@@ -151,9 +164,24 @@ def reconcile(service, preview=False):
 
 def toggle(enable):
     name = os.getenv("SERVICE")
-    if name not in optional:
-        raise SystemExit("Specify SERVICE=kafka, valkey or clickhouse")
+    import addons
+
+    if name not in optional | addons.modules:
+        raise SystemExit("Specify SERVICE from " + ", ".join(sorted(optional | addons.modules)))
+    if profile != "auto":
+        raise SystemExit("Use PROFILE=auto to preserve the recorded feature set")
     current = features()
+    if name in addons.modules:
+        if enable:
+            if name == "hoppscotch" and "mailpit" not in current:
+                raise SystemExit("First run make enable SERVICE=mailpit")
+            reconcile(name)
+            current = features() | {name}
+        elif name in current:
+            addons.suspend(name)
+            current.remove(name)
+        record(current)
+        return
     if enable:
         if name == "kafka" and not get("deployment/strimzi-cluster-operator", "kafka-system", optional=True):
             run("helmfile", "--kube-context", context, "--selector", "name=strimzi", "sync")
@@ -287,7 +315,9 @@ def preview():
         paths.append("policies")
     for path in paths:
         diff("-f", "manifests/" + path)
-    for name in current & optional:
+    import addons
+
+    for name in current & (optional | addons.modules):
         reconcile(name, preview=True)
     values = run(
         "helm",
@@ -334,8 +364,21 @@ def main(command):
         print(" ".join(sorted(features())))
     elif command == "observability":
         reconcile(command)
+    elif command == "mailpit":
+        reconcile("mailpit")
+    elif command == "forward":
+        from addons import tcp
+
+        name = os.getenv("SERVICE")
+        if name == "nats-monitor" and "nats" in features():
+            return kube("-n", "data", "port-forward", "--address", "127.0.0.1", "deployment/nats", "8222")
+        if name not in tcp or name not in features():
+            raise SystemExit("Choose an enabled SERVICE from " + ", ".join(tcp))
+        kube("-n", "data", "port-forward", "--address", "127.0.0.1", "svc/" + name, str(tcp[name]))
     elif command == "full":
-        for service in sorted(optional):
+        # Several services provision roles and databases during bootstrap.
+        kube("-n", "data", "wait", "--for=condition=Ready", "cluster/postgres", "--timeout=420s")
+        for service in sorted(full):
             reconcile(service)
     elif command in ("enable", "disable"):
         toggle(command == "enable")
@@ -361,7 +404,10 @@ def main(command):
                 "custom-columns=POD:.metadata.name,IMAGES:.spec.containers[*].image",
             )
     else:
+        import addons
+
         enabled = features() | {"postgres"}
+        addons.display(enabled, command)
         for name, ports in {
             "postgres": [5432],
             "clickhouse": [8123, 9000],

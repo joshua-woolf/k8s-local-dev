@@ -4,18 +4,36 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
+boto3==1.45.5
+    # via -r scripts/requirements.in
+botocore==1.45.5
+    # via
+    #   boto3
+    #   s3transfer
 clickhouse-driver==0.2.11
     # via -r scripts/requirements.in
 confluent-kafka==2.16.2
     # via -r scripts/requirements.in
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
 jsonschema==4.26.0
     # via -r scripts/requirements.in
 jsonschema-specifications==2025.9.1
     # via jsonschema
+nats-py==2.17.0
+    # via -r scripts/requirements.in
+nexus-rpc==1.6.0
+    # via temporalio
+protobuf==7.37.1
+    # via temporalio
 psycopg==3.3.10
     # via -r scripts/requirements.in
 psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
+python-dateutil==4.0.0
+    # via botocore
 pytz==2026.6
     # via clickhouse-driver
 pyyaml==6.0.5
@@ -30,9 +48,22 @@ rpds-py==2026.9.1
     # via
     #   jsonschema
     #   referencing
-tzdata==2026.6 ; sys_platform == 'win32'
+s3transfer==0.19.4
+    # via boto3
+temporalio==1.38.0
+    # via -r scripts/requirements.in
+types-protobuf==7.37.0.20261218
+    # via temporalio
+typing-extensions==4.16.0
+    # via
+    #   nexus-rpc
+    #   temporalio
+tzdata==2026.6
     # via
     #   psycopg
+    #   python-dateutil
     #   tzlocal
 tzlocal==5.4.5
     # via clickhouse-driver
+urllib3==2.8.1
+    # via botocore

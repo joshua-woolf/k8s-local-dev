@@ -11,6 +11,7 @@ spec:
     metadata:
       labels: {localdev.app: {{ $app | quote }}}
       annotations:
+        localdev/connections: {{ default "" .Values.connectionVersion | quote }}
         localdev/image-id: {{ .Values.imageId | quote }}
     spec:
       automountServiceAccountToken: false
@@ -18,12 +19,17 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: {type: RuntimeDefault}
+      {{- if .Values.readOnlyRootFilesystem }}
+      volumes:
+        - {name: scratch, emptyDir: {sizeLimit: 64Mi}}
+      {{- end }}
       containers:
         - name: app
           image: {{ .Values.image | quote }}
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ default false .Values.readOnlyRootFilesystem }}
             capabilities: {drop: ["ALL"]}
           ports:
             - name: http
@@ -39,16 +45,19 @@ spec:
             - {name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka-kafka-bootstrap.data:9092"}
             - {name: KAFKA_TOPIC, value: {{ printf "%s.events" $app | quote }}}
             {{- end }}
-            {{- if .Values.dependencies.postgres }}
-            - name: DATABASE_URL
+            {{- range $dep, $keys := (.Files.Get "connections.yaml" | fromYaml) }}
+            {{- if index $.Values.dependencies $dep }}
+            {{- range $keys }}
+            - name: {{ . }}
               valueFrom:
-                secretKeyRef: {name: {{ $app }}-connections, key: DATABASE_URL}
+                secretKeyRef: {name: {{ $app }}-connections, key: {{ . }}}
             {{- end }}
-            {{- if .Values.dependencies.valkey }}
-            - name: REDIS_URL
-              valueFrom:
-                secretKeyRef: {name: {{ $app }}-connections, key: REDIS_URL}
             {{- end }}
+            {{- end }}
+          {{- if .Values.readOnlyRootFilesystem }}
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+          {{- end }}
           readinessProbe:
             httpGet: {path: {{ .Values.healthPath | quote }}, port: http}
           livenessProbe:

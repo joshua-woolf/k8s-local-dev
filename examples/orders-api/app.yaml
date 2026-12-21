@@ -1,11 +1,15 @@
 name: orders-api
 image: local/orders-api:dev
 port: 8080
+readOnlyRootFilesystem: true
 ingress:
   enabled: true
 dependencies:
   postgres: true
   kafka: true
   valkey: true
+  s3: true
+  smtp: true
+  nats: true
 observability:
   enabled: true

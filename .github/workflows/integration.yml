@@ -1,6 +1,11 @@
 name: Disposable cluster
 on:
   workflow_dispatch:
+    inputs:
+      extras:
+        description: Deploy the GitOps demo on the full stack
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       upgrade:
@@ -27,7 +32,7 @@ jobs:
         run: |
           mkdir -p .state/mkcert
           scripts/init-ca.sh .state/mkcert
-          for app in postgres clickhouse valkey kafka dashboard pgadmin kafbat grafana valkey-ui orders-api; do
+          for app in postgres clickhouse valkey kafka dashboard pgadmin kafbat grafana valkey-ui orders-api s3 garage-admin objects mail auth api-tools ai argocd secrets temporal; do
             echo "127.0.0.1 $app.k8s.localhost" | sudo tee -a /etc/hosts
           done
       - name: Exercise lightweight profiles
@@ -50,22 +55,31 @@ jobs:
           kubectl -n data wait --for=condition=Ready cluster/postgres kafka/kafka --timeout=420s
           kubectl -n data rollout status statefulset/clickhouse --timeout=300s
           kubectl -n data rollout status statefulset/valkey --timeout=300s
-          make PROFILE=full seed
+          make PROFILE=baseline seed
       - name: Verify full deployment and persistence
         run: |
           make up
           make smoke
           make verify-data PROFILE=core
-          if [[ "${{ inputs.upgrade }}" == true ]]; then make verify-data; fi
+          if [[ "${{ inputs.upgrade }}" == true ]]; then make PROFILE=baseline verify-data; fi
           make seed
           make app-deploy NAME=orders-api
           curl --retry 10 --retry-all-errors --retry-delay 2 -fsS --cacert .state/mkcert/rootCA.pem -X POST https://orders-api.k8s.localhost/orders | jq -e '.orders > 0'
           TEST_ORDERS=1 make smoke
           make backup
-          make disable SERVICE=valkey
-          make enable SERVICE=valkey
+          for service in valkey garage nats mailpit; do
+            make disable SERVICE="$service"
+            make enable SERVICE="$service"
+          done
           make verify-data
           make up
+          make verify-data
+      - name: Exercise the GitOps demo
+        if: inputs.extras
+        run: |
+          make gitops-demo
+          make health
+          make smoke
           make verify-data
       - if: failure()
         run: make health

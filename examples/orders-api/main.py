@@ -4,6 +4,8 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import fulfilment
+import login
 import psycopg
 from kafka import KafkaProducer
 from opentelemetry import trace
@@ -34,10 +36,14 @@ def orders(create):
             producer.send(env["KAFKA_TOPIC"], json.dumps({"id": order}).encode()).get(timeout=10)
         if cache:
             cache.set(key, order)
+        fulfilment.submit(order)
     return {"orders": count, "latestCached": int(cache.get(key) or 0) if cache else None}
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        self.log_message("%s %s %s", self.command, self.path.split("?")[0], code)
+
     def reply(self, status, value):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -46,7 +52,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/healthz":
-            return self.reply(200, {"ready": True})
+            ready = fulfilment.ready()
+            return self.reply(200 if ready else 503, {"ready": ready})
+        if "OIDC_ISSUER" in env and self.path not in ("/", "/orders"):
+            return login.handle(self)
         if self.path not in ("/", "/orders"):
             return self.reply(404, {})
         with tracer.start_as_current_span("list orders"):
@@ -55,8 +64,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/orders":
             return self.reply(404, {})
+        if "OIDC_ISSUER" in env:
+            claims = login.user(self)
+            if not claims:
+                return self.reply(401, {"login": "/login"})
+            if not {"developers", "operators"}.intersection(claims.get("groups", [])):
+                return self.reply(403, {"error": "Missing order role"})
         with tracer.start_as_current_span("create order"):
             self.reply(201, orders(True))
 
 
+fulfilment.start()
 ThreadingHTTPServer(("0.0.0.0", int(env["PORT"])), Handler).serve_forever()

@@ -1,0 +1,64 @@
+workloads:
+  temporal:
+    image: temporalio/server:1.32.3
+    title: Temporal gRPC
+    port: 7233
+    protocol: grpc
+    memory: 256Mi
+    limit: 1Gi
+    secret: temporal-private
+    config:
+      file: dynamic.yaml
+      path: /etc/temporal/local.yaml
+      text: |
+        limit.maxIDLength:
+          - value: 255
+    env:
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/local.yaml
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres-rw.data
+      POSTGRES_USER: temporal
+      BIND_ON_IP: 0.0.0.0
+      NUM_HISTORY_SHARDS: "4"
+      PROMETHEUS_ENDPOINT: 0.0.0.0:8000
+    metrics: 8000
+    init:
+      - name: schemas
+        image: temporalio/admin-tools:1.32.3
+        envFrom: [{secretRef: {name: temporal-private}}]
+        resources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        command:
+          - /bin/sh
+          - -ec
+          - |
+            export SQL_PASSWORD="$POSTGRES_PWD"
+            schema() {
+              database=$1
+              shift
+              temporal-sql-tool --plugin postgres12 --ep postgres-rw.data -p 5432 -u temporal --db "$database" "$@"
+            }
+            for db in temporal temporal_visibility; do
+              dir=temporal
+              if [ "$db" = temporal_visibility ]; then dir=visibility; fi
+              schema "$db" setup-schema -v 0.0
+              schema "$db" update-schema -d "/etc/temporal/schema/postgresql/v12/$dir/versioned"
+            done
+    sidecar:
+      name: admin
+      image: temporalio/admin-tools:1.32.3
+      env: [{name: TEMPORAL_ADDRESS, value: "127.0.0.1:7233"}]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 500m, memory: 192Mi}
+  temporal-ui:
+    image: temporalio/ui:2.60.1
+    title: Temporal workflows
+    description: Inspect workflow histories, task queues and retries
+    host: temporal
+    port: 8080
+    env:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: https://temporal.k8s.localhost

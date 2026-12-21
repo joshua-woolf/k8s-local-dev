@@ -31,6 +31,8 @@ spec:
         - name: otel-lgtm
           image: local/otel-lgtm:0.43.0-local.1
           imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef: {name: grafana-oidc, optional: true}
           env:
             - name: GF_AUTH_ANONYMOUS_ENABLED
               value: "true"

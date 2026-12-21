@@ -82,5 +82,17 @@ if __name__ == "__main__":
     paths = list(Path("manifests").rglob("*.yaml")) + [
         Path(".rendered", name + ".yaml") for name in ("platform", "dashboard", "application")
     ]
+    from addons import directory, render
+    from ops import run
+    from platform_services import argo_args
+
+    for spec in sorted(directory.glob("*.yaml")):
+        run("helm", "lint", "charts/addon", "-f", str(spec))
+        target = Path(".rendered", "addon-" + spec.name)
+        target.write_text(render(spec.stem))
+        paths.append(target)
+    argo = run("helm", "template", "argocd", *argo_args, "--kube-version", sys.argv[1], capture=True)
+    paths.append(Path("examples/gitops/application.yaml"))
     docs = [d for path in paths for d in yaml.load_all(path.read_text(), Loader=yaml.CSafeLoader) if d]
+    docs.extend(d for d in yaml.load_all(argo, Loader=yaml.CSafeLoader) if d)
     validate(docs, sys.argv[1])

@@ -18,6 +18,8 @@ PLAYWRIGHT_CHANNEL ?= chrome
 
 PROFILE ?= auto
 CA_ROOT ?= $(CURDIR)/.state/mkcert
+export AI_BASE_URL AI_MODEL AI_KEY_FILE
+export OLLAMA_MODEL OLLAMA_BASE_URL ORDERS_DEMO SNAPSHOT SSO TEST_AI
 export CLUSTER_NAME KUBE_CONTEXT CA_ROOT PROFILE SERVICE NAME BACKUP CONFIRM
 export KUBECONFIG := $(CURDIR)/.state/$(CLUSTER_NAME).kubeconfig
 export UV_CACHE_DIR := $(CURDIR)/.state/uv
@@ -114,13 +116,15 @@ core-resources: minimal-resources ## Reconcile observability, Postgres and pgAdm
 	@./scripts/sync-data-secrets.sh
 	@./scripts/sync-grafana-dashboards.sh
 	@$(OPS) observability
+	@$(OPS) mailpit
 	@kubectl --context "$(KUBE_CONTEXT)" apply -f manifests/postgres/pgadmin.yaml
+	@kubectl --context "$(KUBE_CONTEXT)" -n data rollout status deployment/pgadmin --timeout=300s
 
 valkey-admin-image: cluster ## Build and load Valkey Admin with the local instance preconfigured
 	docker build --provenance=false --tag "$(VALKEY_ADMIN_IMAGE):$(VALKEY_ADMIN_TAG)" --file src/valkey-admin/Dockerfile src/valkey-admin
 	kind load docker-image "$(VALKEY_ADMIN_IMAGE):$(VALKEY_ADMIN_TAG)" --name "$(CLUSTER_NAME)"
 
-full-resources: core-resources valkey-admin-image ## Reconcile optional data services and policy
+full-resources: core-resources valkey-admin-image ## Reconcile all data services, apps and policy
 	@$(OPS) full
 	@./scripts/sync-policies.sh
 
@@ -167,7 +171,15 @@ ports: tools ## Show enabled endpoints
 credentials: tools ## Print credentials for installed services
 	@$(OPS) credentials
 
-enable: tools ## Enable SERVICE=kafka, valkey or clickhouse
+.PHONY: garage-token
+garage-token: tools ## Issue a one-hour operator token for Garage Web Admin
+	@kubectl --context "$(KUBE_CONTEXT)" -n data exec deploy/garage -- /garage admin-token create --quiet --expires-in 1h
+
+.PHONY: forward
+forward: tools ## Forward SMTP, NATS, nats-monitor or Temporal to loopback
+	@$(OPS) forward
+
+enable: tools ## Enable a data service or optional development tool
 	@$(OPS) enable
 
 disable: tools ## Suspend SERVICE without removing its data
@@ -229,7 +241,7 @@ validate: tools ## Render and validate charts, manifests, scripts, and dashboard
 	helmfile template --kube-version "$(KUBERNETES_VERSION)" --include-crds > .rendered/platform.yaml
 	helm template dashboard charts/dashboard --namespace dashboard --kube-version "$(KUBERNETES_VERSION)" > .rendered/dashboard.yaml
 	helm lint charts/application -f examples/orders-api/app.yaml
-	helm template orders-api charts/application -f examples/orders-api/app.yaml > .rendered/application.yaml
+	helm template orders-api charts/application -f examples/orders-api/app.yaml --set-string connectionVersion=lint --set dependencies.temporal=true,dependencies.oidc=true,dependencies.ai=true,dependencies.openbao=true > .rendered/application.yaml
 	@$(PY) scripts/validate.py "$(KUBERNETES_VERSION)"
 	@shellcheck scripts/*.sh
 	@./scripts/verify-grafana-dashboards.sh
@@ -241,7 +253,40 @@ smoke: tools require-ca ## Test the selected profile with real clients and Chrom
 	@cd src/dashboard && bun install --frozen-lockfile
 	@features="$$($(OPS) features)" && cd src/dashboard && FEATURES="$$features" NODE_EXTRA_CA_CERTS="$(CA_ROOT)/rootCA.pem" \
 		PLAYWRIGHT_CHANNEL="$(PLAYWRIGHT_CHANNEL)" bun run test:smoke
+	@if test "$(TEST_ORDERS)" = 1 || test "$(ORDERS_DEMO)" = 1; then $(PY) scripts/addon_data.py; fi
 
 reset: ## Delete the cluster and all local cluster data (requires CONFIRM=1)
 	@test "$(CONFIRM)" = "1" || { echo "This deletes the cluster and every PVC. Re-run as: make reset CONFIRM=1"; exit 1; }
 	kind delete cluster --name "$(CLUSTER_NAME)"
+
+.PHONY: sso collection archive recover scan renovate-check orders-demo
+sso: tools ## Toggle optional Grafana sign-in with authentik using SSO=on or off
+	@$(PY) scripts/engineering.py sso
+
+collection: tools ## Generate an importable Hoppscotch collection for installed apps
+	@$(PY) scripts/engineering.py collection
+
+archive: tools ## Encrypt a completed BACKUP=<id> in an initialized Restic repository
+	@$(PY) scripts/engineering.py archive
+
+recover: tools ## Recover a verified BACKUP=<id> from a Restic SNAPSHOT=<id>
+	@$(PY) scripts/engineering.py recover
+
+scan: validate ## Scan the working tree, rendered resources and application images
+	docker build --provenance=false -t local/dashboard:ci -f src/dashboard/server.Dockerfile src/dashboard
+	docker build --provenance=false -t local/orders-api:ci examples/orders-api
+	bash scripts/scan.sh
+
+renovate-check: ## Validate dependency automation locally without creating pull requests
+	docker run --rm -v "$(CURDIR)/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator ghcr.io/renovatebot/renovate:45.30.3 --strict /tmp/renovate.json
+
+orders-demo: tools ## Deploy the authenticated orders worker with every integration
+	@$(MAKE) app-deploy NAME=orders-api ORDERS_DEMO=1
+
+.PHONY: gitops-demo
+gitops-demo: tools ## Sync a pinned public example into the isolated gitops-demo namespace
+	@$(OPS) features | grep -qw argocd || { echo "First run make enable SERVICE=argocd"; exit 1; }
+	kubectl --context "$(KUBE_CONTEXT)" apply -f examples/gitops/application.yaml
+	kubectl --context "$(KUBE_CONTEXT)" -n argocd patch application local-demo --type merge -p '{"operation":{"sync":{"prune":false}}}'
+	kubectl --context "$(KUBE_CONTEXT)" -n argocd wait --for=jsonpath='{.status.sync.status}'=Synced application/local-demo --timeout=180s
+	kubectl --context "$(KUBE_CONTEXT)" -n argocd wait --for=jsonpath='{.status.health.status}'=Healthy application/local-demo --timeout=180s

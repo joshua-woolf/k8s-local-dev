@@ -1,0 +1,19 @@
+workloads:
+  mailpit:
+    image: axllent/mailpit:v1.35.0
+    title: Mailpit
+    description: Captured development mail and REST API
+    endpoint: Test SMTP
+    host: mail
+    credentials: mailpit
+    uid: 1000
+    port: 8025
+    tcp: {name: smtp, port: 1025}
+    storage: {path: /data, size: 1Gi}
+    health: /readyz
+    env:
+      MP_DATABASE: /data/mailpit.db
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "500"
+    keys:
+      MP_UI_AUTH: [mailpit-credentials, auth]

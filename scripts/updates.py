@@ -33,10 +33,15 @@ def main():
         versions = json.loads(run("helm", "search", "repo", name, "-o", "json", capture=True))
         newest = next(v["version"] for v in versions if v["name"] == name)
         print(name, chart["version"], "->", newest, flush=True)
-    images = set()
+    from platform_services import argo_repo, argo_version
+
+    chart = run("helm", "show", "chart", "argo-cd", "--repo", argo_repo, capture=True)
+    print("argo-cd", argo_version, "->", re.search(r"^version: (.+)$", chart, re.MULTILINE)[1])
+    images = set(re.findall(r"ghcr.io/renovatebot/renovate:[0-9.]+", Path("Makefile").read_text()))
     for path in [
         *Path("manifests").rglob("*.yaml"),
         *Path("src").glob("*/*Dockerfile"),
+        *Path("values/addons").glob("*.yaml"),
         *Path("charts").rglob("*.yaml"),
         Path("examples/orders-api/Dockerfile"),
     ]:

@@ -1,0 +1,24 @@
+configs:
+  params:
+    server.insecure: true
+  cm:
+    url: https://argocd.k8s.localhost
+global:
+  domain: argocd.k8s.localhost
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    tls: true
+    annotations:
+      cert-manager.io/cluster-issuer: local-dev-intermediate
+      localdev.dashboard/enabled: "true"
+      localdev.dashboard/name: Argo CD
+      localdev.dashboard/category: Development
+      localdev.dashboard/description: GitOps application sync
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  enabled: false

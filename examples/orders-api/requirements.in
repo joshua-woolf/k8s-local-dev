@@ -3,3 +3,8 @@ kafka-python
 redis
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
+boto3
+nats-py
+temporalio
+PyJWT[crypto]
+requests

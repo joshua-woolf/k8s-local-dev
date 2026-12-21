@@ -10,8 +10,8 @@ dashboard without modifying host DNS settings.
 | Start command | Installed on a fresh node | Suggested Docker memory |
 | --- | --- | --- |
 | `make up-minimal` | Traefik, cert-manager, CloudNativePG, PostgreSQL and the dashboard | 4 GiB |
-| `make up-core` | Minimal plus observability and pgAdmin | 8 GiB |
-| `make up` | Core plus all data services and policy checks | 10–12 GiB |
+| `make up-core` | Minimal plus observability, pgAdmin and Mailpit | 8 GiB |
+| `make up` | Core plus all data services, development apps and policy checks | 16 GiB |
 
 The core profile contains:
 
@@ -22,6 +22,7 @@ The core profile contains:
 - `grafana/otel-lgtm` with Grafana, Loki, Tempo, Prometheus, and Pyroscope
 - CloudNativePG with one PostgreSQL instance
 - pgAdmin with the local PostgreSQL connection preconfigured
+- Mailpit for test email
 - The local service dashboard
 
 The full profile additionally contains:
@@ -31,7 +32,17 @@ The full profile additionally contains:
 - Kafbat UI connected to the local Kafka broker
 - A persistent single-node Valkey instance
 - Valkey Admin connected to the local Valkey instance
+- Garage for S3 storage, Web Admin and an object browser
+- NATS with persistent JetStream and a Prometheus exporter
+- Temporal and its workflow UI
+- authentik for identity and OpenBao for secrets
+- LiteLLM and its admin UI for model access
+- Argo CD for GitOps and Hoppscotch for API testing
 - Gatekeeper with warning-only policies for application namespaces
+
+[Development services](docs/development-services.md) covers the authenticated
+orders demo, application setup and encrypted Restic exports. The memory estimates above are
+starting points. Measure your mix with `make resources`.
 
 This is a disposable development environment. It is not a production topology:
 databases have one replica, Gatekeeper does not enforce, and the LGTM container
@@ -47,15 +58,31 @@ changes to macOS network configuration:
 | Dashboard | `https://dashboard.k8s.localhost` |
 | Grafana | `https://grafana.k8s.localhost` |
 | pgAdmin | `https://pgadmin.k8s.localhost` |
+| Mailpit | `https://mail.k8s.localhost` |
+| Garage Web Admin | [Admin console](https://garage-admin.k8s.localhost/ui/) · run `make garage-token` to sign in |
+| Garage objects | `https://objects.k8s.localhost` |
+| S3 API | `https://s3.k8s.localhost` |
 | Kafbat UI | `https://kafbat.k8s.localhost` |
 | Valkey Admin | `https://valkey-ui.k8s.localhost` |
 | PostgreSQL | `postgres.k8s.localhost:5432` |
+| ClickHouse tools | [SQL console](https://clickhouse.k8s.localhost/play) · [Dashboard](https://clickhouse.k8s.localhost/dashboard) |
+| Temporal | [Workflows](https://temporal.k8s.localhost) |
+| authentik | [Admin](https://auth.k8s.localhost/if/admin/) · [User portal](https://auth.k8s.localhost/) |
+| OpenBao | [Secrets](https://secrets.k8s.localhost/ui/) |
+| LiteLLM | [Admin](https://ai.k8s.localhost/ui) |
+| Argo CD | [Applications](https://argocd.k8s.localhost) |
+| Hoppscotch | [API client](https://api-tools.k8s.localhost) · [Admin](https://api-tools.k8s.localhost/admin/) |
 | ClickHouse HTTP | `https://clickhouse.k8s.localhost` or `clickhouse.k8s.localhost:8123` |
 | ClickHouse native | `clickhouse.k8s.localhost:9000` |
 | Kafka | `kafka.k8s.localhost:9094` |
 | Valkey | `valkey.k8s.localhost:6379` |
 
-Kind maps every listed port to a fixed Traefik NodePort. Traefik uses normal
+For NATS monitoring run `make forward SERVICE=nats-monitor` and open
+[the loopback monitor](http://127.0.0.1:8222/). Stop the forward with Ctrl-C.
+For SMTP, NATS or Temporal gRPC, use `make forward SERVICE=mailpit`,
+`make forward SERVICE=nats` or `make forward SERVICE=temporal` in a separate terminal.
+
+Kind maps every listed permanent port to a fixed Traefik NodePort. Traefik uses normal
 HTTP routing for the web applications and dedicated TCP entrypoints for each
 data protocol. Every mapped port listens only on `127.0.0.1`.
 
@@ -108,7 +135,8 @@ make up
 Open `https://dashboard.k8s.localhost`. Run `make smoke` to
 check the enabled services. Each setup target reconciles its own components.
 Running a smaller profile on an existing node leaves extra components installed.
-`make up` re-enables every optional service.
+`make up` re-enables the full profile. It also starts previously suspended services.
+Use `make enable SERVICE=<name>` to reconcile just one service.
 
 The Makefile writes `.state/local-dev.kubeconfig` and leaves your global context
 alone. For interactive kubectl or Helm commands in the current shell, run
@@ -123,6 +151,9 @@ so only one of these clusters can use them at a time.
 make enable SERVICE=kafka
 make enable SERVICE=valkey
 make enable SERVICE=clickhouse
+make enable SERVICE=mailpit
+make enable SERVICE=garage
+make enable SERVICE=nats
 make disable SERVICE=clickhouse
 ```
 
@@ -291,6 +322,10 @@ responses with test fixtures. Use `make smoke` to exercise a running cluster.
 
 Kubernetes watches and a shared server-sent events stream refresh the service
 list. Search by service, namespace or endpoint and filter by readiness.
+**Web apps** opens the browser tools for ready services. **Available apps**
+lists tools absent from smaller profiles. Copy the enable command and run it
+from this checkout. Suspended resources keep their routes and appear under
+**Not ready**. Only discovered resources contribute to readiness counts.
 The dashboard shows readiness, TLS expiry and application failure reasons.
 Core and full clusters also show node CPU, memory and /var disk usage from
 Prometheus, refreshed every 20 seconds. Grafana Explore links open metrics,
@@ -302,8 +337,8 @@ Only services with a profile backed by a Kubernetes Secret show
 `Reveal credentials`. Clicking the button fetches the credentials. Service discovery responses
 and browser storage exclude credential values. The API uses a
 fixed profile allowlist, disables response caching, and can `get` only
-`postgres-app`, `clickhouse-credentials`, `pgadmin-credentials`, and
-`valkey-credentials` in the `data` namespace. It cannot list Secrets or read a
+`postgres-app`, `clickhouse-credentials`, `pgadmin-credentials`, `garage-credentials`,
+`nats-credentials`, `mailpit-credentials` and `valkey-credentials` in the `data` namespace. It cannot list Secrets or read a
 Secret in another namespace.
 
 Revealed fields and connection strings hide after 30 seconds or when you leave
@@ -347,8 +382,11 @@ make app-logs NAME=orders-api
 ```
 
 Each POST inserts one PostgreSQL row, publishes the order ID to
-`orders-api.events`, and caches the latest ID in Valkey. Requests create OTLP
-traces. These demo writes are separate operations and can partially succeed.
+`orders-api.events`, and caches the latest ID in Valkey. A NATS worker
+stores an invoice in Garage, emails a signed link to Mailpit and publishes
+a JetStream confirmation. Open the object browser and Mailpit from the dashboard.
+Run `TEST_ORDERS=1 make smoke` after creating an order to check delivery.
+Requests create OTLP traces. These demo writes are separate operations and can partially succeed.
 The deployment appears in the dashboard automatically.
 
 For your own app, start with the same example configured for PostgreSQL only.
@@ -372,9 +410,16 @@ Override `resources`, `port`, and `healthPath` in the same file as needed.
 | `dependencies.postgres` | Dedicated database and login via `DATABASE_URL` |
 | `dependencies.kafka` | `KAFKA_BOOTSTRAP_SERVERS` and a single-partition `KAFKA_TOPIC` named `<app>.events` |
 | `dependencies.valkey` | `REDIS_URL` using the shared local Valkey login |
+| `dependencies.smtp` | Mailpit via `SMTP_HOST` and `SMTP_PORT` |
+| `dependencies.s3` | Garage bucket, AWS credentials and internal and public endpoints |
+| `dependencies.nats` | NATS credentials and a dedicated JetStream subject prefix |
+| `dependencies.temporal` | Frontend, namespace and worker task queue |
+| `dependencies.oidc` | authentik client, issuer and HTTPS callback |
+| `dependencies.openbao` | Read-only access to the app's KV path for 24 hours |
+| `dependencies.ai` | LiteLLM URL, application key and model |
 | `observability.enabled` | OTLP endpoint, protocol and service name when the monitoring stack is enabled |
 
-Enable Kafka and Valkey before requesting them. App removal retains credentials,
+Enable each dependency before deploying. See the [service guide](docs/development-services.md) for the exact variables. App removal retains credentials,
 database and topic. Redeploy to reconnect. The sample assumes PostgreSQL is
 enabled. Replace its code if your app does not use a database.
 
@@ -409,7 +454,10 @@ browser JavaScript. A fresh browser opens directly on the connected instance.
 
 PostgreSQL clients connect to `postgres.k8s.localhost:5432`. ClickHouse clients
 can use HTTPS on port 443, plain HTTP on 8123, or the native protocol on 9000.
-Kafka clients use `kafka.k8s.localhost:9094`; the single broker advertises that
+The built-in ClickHouse dashboard first tries the default user. If it reports
+an authentication error, enter the username and password from the ClickHouse
+service card and select the search button to load the charts.
+Kafka clients use `kafka.k8s.localhost:9094`. The single broker advertises that
 same endpoint. Valkey clients use `valkey.k8s.localhost:6379`, the `default`
 user, and the generated password printed by `make credentials`. The raw Valkey
 connection is not TLS-encrypted and is deliberately bound to loopback only.
@@ -440,7 +488,15 @@ across services. After a partial restore use a fresh empty target.
   Internal topics, the smoke topic, consumer offsets and broker configuration
   are excluded. Replayed records receive new offsets.
 
-The backup excludes monitoring history, UI state and Kubernetes objects.
+- Garage exports the development bucket and provisioned app buckets, object
+  bodies and common HTTP metadata. Restore generates fresh app keys.
+- JetStream exports stream configuration and retained messages with headers.
+  Consumers, delivery state, sequence numbers and timestamps are excluded.
+
+The backup excludes monitoring history, UI state, captured email, platform databases
+(including workflow and identity history), OpenBao state and Kubernetes objects.
+Run restore before smoke tests create streams. The [Restic workflow](docs/development-services.md#encrypted-exports)
+adds an encrypted copy outside the checkout.
 `make seed` creates small fixtures for the enabled data stores. Use
 `make verify-data` after a change to check them without reseeding.
 
@@ -461,14 +517,14 @@ constraint from `warn` to `deny` only after existing application workloads pass.
 
 ## Automated checks
 
-`make validate` renders both local charts and the platform, validates native
+`make validate` renders the local charts, all development modules and Argo CD and the platform, validates native
 objects and CRDs against the pinned Kubernetes release, and checks custom
 resources against the rendered operator schemas. Gatekeeper constraints are
 matched to their templates and checked with a server-side dry run during full
 smoke testing. The command also runs ShellCheck, Grafana checksums, Python
 unit tests, ESLint, TypeScript checks, Bun unit tests and the Vite production build.
 
-GitHub Actions validates pushes and pull requests and scans the dashboard image.
+GitHub Actions validates pushes and pull requests and runs `make scan` on the repository, manifests, dashboard and orders images.
 Main branch pushes and manual runs exercise a disposable node from minimal
 through full. Weekly maintenance checks version drift and tests an upgrade
 from the pinned baseline in `.github/workflows/integration.yml`. The CI root

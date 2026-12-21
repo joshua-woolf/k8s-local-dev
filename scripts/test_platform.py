@@ -34,7 +34,7 @@ class PlatformTests(unittest.TestCase):
 
     def test_profile_is_explicit_or_cluster_recorded(self):
         with patch.object(ops, "profile", "core"):
-            self.assertEqual(ops.features(), {"core"})
+            self.assertEqual(ops.features(), {"core", "mailpit"})
         with (
             patch.object(ops, "profile", "auto"),
             patch.object(ops, "get", return_value={"data": {"enabled": "valkey core"}}),

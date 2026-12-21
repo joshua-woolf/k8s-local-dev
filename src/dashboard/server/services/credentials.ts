@@ -28,6 +28,27 @@ const credentialProfiles: Readonly<Record<string, Profile>> = Object.freeze({
       { label: 'Authentication', value: 'None' },
     ],
   },
+  garage: {
+    secretName: 'garage-credentials',
+    fields: [
+      { label: 'Access key', key: 'access' },
+      { label: 'Secret key', key: 'secret', sensitive: true },
+    ],
+  },
+  mailpit: {
+    secretName: 'mailpit-credentials',
+    fields: [
+      { label: 'Username', key: 'username' },
+      { label: 'Password', key: 'password', sensitive: true },
+    ],
+  },
+  nats: {
+    secretName: 'nats-credentials',
+    fields: [
+      { label: 'Username', key: 'username' },
+      { label: 'Password', key: 'password', sensitive: true },
+    ],
+  },
   pgadmin: {
     secretName: 'pgadmin-credentials',
     fields: [

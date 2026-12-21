@@ -1,0 +1,50 @@
+workloads:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    title: Garage S3
+    description: Path-style S3 API, region garage
+    host: s3
+    admin: {host: garage-admin, port: 3903}
+    port: 3900
+    credentials: garage
+    uid: 1000
+    command: [/garage, server, --single-node, --default-bucket]
+    storage: {path: /var/lib/garage, size: 5Gi}
+    metrics: 3903
+    env:
+      GARAGE_DEFAULT_BUCKET: development
+    keys:
+      GARAGE_RPC_SECRET: [garage-private, rpc]
+      GARAGE_DEFAULT_ACCESS_KEY: [garage-credentials, access]
+      GARAGE_DEFAULT_SECRET_KEY: [garage-credentials, secret]
+    config:
+      file: garage.toml
+      path: /etc/garage.toml
+      text: |
+        metadata_dir = "/var/lib/garage/meta"
+        data_dir = "/var/lib/garage/data"
+        db_engine = "lmdb"
+        replication_factor = 1
+        rpc_bind_addr = "127.0.0.1:3901"
+        rpc_public_addr = "127.0.0.1:3901"
+        [s3_api]
+        s3_region = "garage"
+        api_bind_addr = "0.0.0.0:3900"
+        [admin]
+        api_bind_addr = "0.0.0.0:3903"
+  objects:
+    image: cloudlena/s3manager:v0.13.0
+    title: Garage object browser
+    description: Inspect and upload development objects
+    host: objects
+    uid: 1000
+    port: 8080
+    env:
+      ENDPOINT: garage.data:3900
+      REGION: garage
+      BUCKET_LOOKUP: Path
+      USE_SSL: "false"
+      PRESIGN_URL: https://s3.k8s.localhost
+    keys:
+      ACCESS_KEY_ID: [garage-credentials, access]
+      SECRET_ACCESS_KEY: [garage-credentials, secret]

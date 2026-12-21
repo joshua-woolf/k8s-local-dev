@@ -1,0 +1,29 @@
+workloads:
+  authentik:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    args: [server]
+    title: authentik
+    description: Development identity provider
+    host: auth
+    port: 9000
+    health: /-/health/ready/
+    metrics: 9300
+    memory: 384Mi
+    limit: 1536Mi
+    secret: authentik-private
+    env: &settings
+      AUTHENTIK_WEB__BASE_URL: https://auth.k8s.localhost
+      AUTHENTIK_POSTGRESQL__HOST: postgres-rw.data
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_EMAIL__HOST: mailpit
+      AUTHENTIK_EMAIL__PORT: "1025"
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    args: [worker]
+    secret: authentik-private
+    memory: 384Mi
+    limit: 1536Mi
+    env: *settings

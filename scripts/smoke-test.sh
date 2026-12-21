@@ -23,6 +23,12 @@ test "$(k -n data auth can-i get pods --subresource=log --as="$as")" = no
 test "$(k -n applications auth can-i get pods --subresource=log --as="$as")" = yes
 
 jobs=(alloy cadvisor cert-manager cloudnative-pg grafana kube-state-metrics kubelet loki postgresql prometheus prometheus-node-exporter pyroscope tempo traefik)
+for service in garage nats authentik temporal; do
+  if enabled "$service"; then jobs+=("$service"); fi
+done
+for secret in authentik-private litellm-private openbao-credentials garage-private; do
+  test "$(k -n data auth can-i get "secret/$secret" --as="$as")" = no
+done
 if enabled kafka; then
   ready data kafka/kafka
   rollout data deployment/kafbat

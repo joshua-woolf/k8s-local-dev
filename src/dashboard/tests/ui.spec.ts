@@ -118,3 +118,39 @@ test('recovers from a discovery error without requiring metrics', async ({ page 
   await expect(page.getByRole('region', { name: 'Cluster usage' })).toHaveCount(0)
   await expect(page.getByText('kind-minimal')).toBeVisible()
 })
+
+test('web apps use ready backends and keep available apps out of service counts', async ({ page }) => {
+  const app = (host: string, status: Service['status']): Service => ({
+    ...dashboard, id: 'ingress:data/' + host, name: host, namespace: 'data', resourceName: host,
+    urls: ['https://' + host + '.k8s.localhost'], status,
+  })
+  await page.route('**/api/services', route => route.fulfill({
+    json: [...services, app('clickhouse', 'ready'), app('ai', 'unavailable'), app('api-tools', 'ready')],
+  }))
+  await page.goto('/')
+  await expect(page.getByText(/7 services · 5 ready/)).toBeVisible()
+  const apps = page.getByRole('region', { name: 'Web apps' })
+  await expect(apps.getByRole('link', { name: 'ClickHouse SQL' })).toHaveAttribute('href', 'https://clickhouse.k8s.localhost/play')
+  await expect(apps.getByRole('link', { name: 'Hoppscotch admin' })).toHaveAttribute('href', 'https://api-tools.k8s.localhost/admin/')
+  await expect(apps.getByText('LiteLLM')).toHaveCount(0)
+  await expect(apps.getByRole('button', { name: /Hoppscotch/ })).toHaveCount(0)
+  await page.getByRole('searchbox').fill('openbao')
+  await expect(apps.getByRole('button', { name: /OpenBao/ })).toBeVisible()
+  await expect(page.getByText('No matching services.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Not ready' }).click()
+  await expect(apps).toHaveCount(0)
+})
+
+test('enable commands target the selected cluster and include prerequisites', async ({ page }) => {
+  const clipboard: string[] = []
+  await page.exposeFunction('recordCopy', (value: string) => clipboard.push(value))
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: Reflect.get(window, 'recordCopy') } })
+  })
+  await page.route('**/api/overview', route => route.fulfill({ json: { metrics: {}, context: 'kind-test' } }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Copy enable command for Hoppscotch' }).click()
+  await expect.poll(() => clipboard).toEqual([
+    'make enable SERVICE=mailpit CLUSTER_NAME=test KUBE_CONTEXT=kind-test && make enable SERVICE=hoppscotch CLUSTER_NAME=test KUBE_CONTEXT=kind-test',
+  ])
+})

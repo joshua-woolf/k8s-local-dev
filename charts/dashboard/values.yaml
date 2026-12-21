@@ -16,6 +16,9 @@ credentials:
   namespace: data
   secretNames:
     - clickhouse-credentials
+    - garage-credentials
+    - mailpit-credentials
+    - nats-credentials
     - pgadmin-credentials
     - postgres-app
     - valkey-credentials

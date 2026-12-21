@@ -1,6 +1,7 @@
 name: example
 image: local/example:dev
 imageId: ""
+readOnlyRootFilesystem: false
 port: 8080
 ingress:
   enabled: true
@@ -8,6 +9,13 @@ dependencies:
   postgres: false
   kafka: false
   valkey: false
+  s3: false
+  smtp: false
+  nats: false
+  temporal: false
+  oidc: false
+  ai: false
+  openbao: false
 observability:
   enabled: true
 healthPath: /healthz

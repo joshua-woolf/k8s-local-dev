@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":pinGitHubActionDigests"],
+  "timezone": "Africa/Johannesburg",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 4,
+  "automerge": false,
+  "kubernetes": {"managerFilePatterns": ["/^manifests/.*\\.yaml$/", "/^values/addons/.*\\.yaml$/"]},
+  "pip-compile": {"managerFilePatterns": ["/^(scripts|examples/orders-api)/requirements\\.txt$/"]},
+  "packageRules": [
+    {"matchPackageNames": ["temporalio/server", "temporalio/admin-tools"], "groupName": "Temporal server and schema tooling"},
+    {"matchPackageNames": ["local/**"], "enabled": false}
+  ]
+}

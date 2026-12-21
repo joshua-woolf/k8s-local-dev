@@ -4,3 +4,6 @@ psycopg[binary]
 redis
 confluent-kafka
 clickhouse-driver
+boto3
+nats-py
+temporalio

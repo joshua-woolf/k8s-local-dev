@@ -1,0 +1,30 @@
+workloads:
+  hoppscotch:
+    image: hoppscotch/hoppscotch:2026.11.1
+    title: Hoppscotch
+    description: Local API collections and request testing
+    host: api-tools
+    port: 80
+    memory: 384Mi
+    limit: 1536Mi
+    secret: hoppscotch-private
+    env:
+      ENABLE_SUBPATH_BASED_ACCESS: "true"
+      VITE_BASE_URL: https://api-tools.k8s.localhost
+      VITE_SHORTCODE_BASE_URL: https://api-tools.k8s.localhost
+      VITE_ADMIN_URL: https://api-tools.k8s.localhost/admin
+      VITE_BACKEND_GQL_URL: https://api-tools.k8s.localhost/backend/graphql
+      VITE_BACKEND_API_URL: https://api-tools.k8s.localhost/backend/v1
+      VITE_BACKEND_WS_URL: wss://api-tools.k8s.localhost/backend/graphql
+      WHITELISTED_ORIGINS: https://api-tools.k8s.localhost
+      MAILER_SMTP_URL: smtp://mailpit.data:1025
+      MAILER_SMTP_ENABLE: "true"
+      MAILER_SMTP_SENDER: Local Dev <dev@example.test>
+    init:
+      - name: migrations
+        image: hoppscotch/hoppscotch:2026.11.1
+        command: [pnpm, exec, prisma, migrate, deploy]
+        envFrom: [{secretRef: {name: hoppscotch-private}}]
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {cpu: "1", memory: 768Mi}

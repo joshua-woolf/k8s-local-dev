@@ -1,0 +1,38 @@
+workloads:
+  nats:
+    image: nats:2.15.3-alpine
+    title: NATS JetStream
+    port: 4222
+    protocol: nats
+    uid: 1000
+    credentials: nats
+    command: [nats-server, --config, /etc/nats/local.conf]
+    storage: {path: /data, size: 3Gi}
+    keys:
+      NATS_PASSWORD: [nats-credentials, password]
+    config:
+      file: local.conf
+      path: /etc/nats/local.conf
+      text: |
+        port: 4222
+        http: "127.0.0.1:8222"
+        authorization {
+          user: development
+          password: $NATS_PASSWORD
+        }
+        jetstream {
+          store_dir: /data/jetstream
+          max_mem_store: 128M
+          max_file_store: 2G
+        }
+    metricsSidecar: true
+    metrics: 7777
+    sidecar:
+      name: exporter
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true}
+      image: natsio/prometheus-nats-exporter:0.19.2
+      args: [-varz, -jsz=all, "http://127.0.0.1:8222"]
+      ports: [{containerPort: 7777, name: metrics}]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 250m, memory: 96Mi}

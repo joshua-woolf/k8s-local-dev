@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ServiceRow } from '@/components/service-row'
+import { WebApps, webApps } from '@/components/web-apps'
 import { Logs } from '@/components/logs'
 import { cn } from '@/lib/utils'
 import { useCluster } from './use-cluster'
@@ -84,9 +85,12 @@ function App() {
   const [pod, setPod] = useState<string>()
   const ready = services.filter(s => s.status === 'ready').length
   const grafana = services.some(s => s.urls.includes('https://grafana.k8s.localhost'))
+  const search = query.trim().toLowerCase()
+  const apps = updated && !error && filter === 'All' ? webApps(services, search) : undefined
+  const showApps = apps && (apps.links.length > 0 || apps.available.size > 0 || apps.monitor)
   const filtered = services.filter(service =>
     (filter === 'All' || (filter === 'Ready') === (service.status === 'ready')) &&
-    matches(service, query.trim().toLowerCase()))
+    matches(service, search))
   const groups = Map.groupBy(filtered, service => service.category)
 
   return (
@@ -121,7 +125,8 @@ function App() {
         </section>
         {error && <p role="alert" className="text-destructive">Could not read cluster services. {error}</p>}
         {!error && !updated && <p role="status">Reading the cluster…</p>}
-        {updated && !filtered.length && (
+        {showApps && <WebApps apps={apps} context={overview.context} />}
+        {updated && !showApps && !filtered.length && (
           <div className="py-10 text-center text-muted-foreground" role="status">
             {services.length ? 'No matching services.' : 'No annotated services found.'}
             {services.length > 0 && <Button variant="link" onClick={() => { setQuery(''); setFilter('All') }}>Clear filters</Button>}
@@ -138,7 +143,7 @@ function App() {
           </section>
         ))}
         <footer className="pb-4 text-center text-xs text-muted-foreground">
-          Only resources annotated with <code>localdev.dashboard/enabled: "true"</code> appear here.
+          Service counts include only resources annotated with <code>localdev.dashboard/enabled: "true"</code>.
         </footer>
       </main>
       {pod && <Logs pod={pod} onClose={() => setPod(undefined)} />}

@@ -1,0 +1,18 @@
+[
+  { "feature": "core", "name": "pgAdmin", "host": "pgadmin", "purpose": "PostgreSQL" },
+  { "feature": "core", "name": "Grafana", "host": "grafana", "purpose": "Metrics, logs, traces and profiles" },
+  { "feature": "kafka", "name": "Kafbat UI", "host": "kafbat", "purpose": "Kafka topics and consumers" },
+  { "feature": "valkey", "name": "Valkey Admin", "host": "valkey-ui", "purpose": "Valkey keys and memory" },
+  { "feature": "clickhouse", "name": "ClickHouse SQL", "host": "clickhouse", "path": "/play", "purpose": "Run queries" },
+  { "feature": "clickhouse", "name": "ClickHouse dashboard", "host": "clickhouse", "path": "/dashboard", "purpose": "Monitor queries and resources" },
+  { "feature": "mailpit", "name": "Mailpit", "host": "mail", "purpose": "Test email inbox" },
+  { "feature": "garage", "name": "Garage Web Admin", "host": "garage-admin", "path": "/ui/", "purpose": "Storage, buckets and keys" },
+  { "feature": "garage", "name": "Object browser", "host": "objects", "purpose": "Browse Garage S3 files" },
+  { "feature": "temporal", "name": "Temporal", "host": "temporal", "purpose": "Workflow history" },
+  { "feature": "authentik", "name": "authentik", "host": "auth", "path": "/if/admin/", "purpose": "Users, groups and sign-in" },
+  { "feature": "openbao", "name": "OpenBao", "host": "secrets", "path": "/ui/", "purpose": "Secrets and policies" },
+  { "feature": "litellm", "name": "LiteLLM", "host": "ai", "path": "/ui", "purpose": "Model access and usage" },
+  { "feature": "argocd", "name": "Argo CD", "host": "argocd", "purpose": "GitOps deployments" },
+  { "feature": "hoppscotch", "name": "Hoppscotch", "host": "api-tools", "purpose": "API client" },
+  { "feature": "hoppscotch", "name": "Hoppscotch admin", "host": "api-tools", "path": "/admin/", "purpose": "API client setup" }
+]

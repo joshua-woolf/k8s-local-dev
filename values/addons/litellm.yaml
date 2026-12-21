@@ -1,0 +1,35 @@
+workloads:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.113.3
+    title: LiteLLM
+    description: OpenAI-compatible gateway and model usage
+    port: 4000
+    host: ai
+    memory: 384Mi
+    limit: 2Gi
+    health: /health/liveliness
+    args: [--config, /app/local.yaml, --host, "0.0.0.0", --port, "4000"]
+    secret: litellm-private
+    env:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      STORE_MODEL_IN_DB: "True"
+      OTEL_EXPORTER: otlp_http
+      OTEL_ENDPOINT: http://alloy.observability:4318/v1/traces
+      OTEL_SERVICE_NAME: litellm
+    config:
+      file: local.yaml
+      path: /app/local.yaml
+      text: |
+        model_list:
+          - model_name: local
+            litellm_params:
+              model: os.environ/UPSTREAM_MODEL
+              api_base: os.environ/UPSTREAM_URL
+              api_key: os.environ/UPSTREAM_KEY
+        general_settings:
+          master_key: os.environ/LITELLM_MASTER_KEY
+          database_url: os.environ/DATABASE_URL
+        litellm_settings:
+          callbacks: [otel]
+          turn_off_message_logging: true
+          redact_user_api_key_info: true

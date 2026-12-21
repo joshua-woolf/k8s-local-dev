@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+import addon_data
 import psycopg
 from apps import database, sql
 from clickhouse_driver import Client
@@ -158,7 +159,12 @@ def check(mode, enabled):
             offset = send(producer, name, value, partition=0)
         require(any(m.value() == value for m in read_partition(consumer, tp, offset)), "Kafka")
         consumer.close()
-    print(mode, "passed for", ", ".join(["PostgreSQL", *sorted(enabled & {"kafka", "valkey", "clickhouse"})]))
+    addon_data.check(mode, enabled)
+    print(
+        mode,
+        "passed for",
+        ", ".join(["PostgreSQL", *sorted(enabled & {"kafka", "valkey", "clickhouse", "garage", "nats"})]),
+    )
 
 
 def encode(value):
@@ -242,6 +248,7 @@ def backup(folder, enabled):
                         )
         consumer.close()
         (folder / "topics.json").write_text(json.dumps(topics))
+    addon_data.transfer(folder, "backup", enabled)
     files = {f.name: digest(f) for f in folder.iterdir()}
     (folder / "manifest.json").write_text(json.dumps({"enabled": sorted(enabled), "files": files}, indent=2))
     print(f"Backup complete. Restore with make restore BACKUP={folder.name} CONFIRM=1")
@@ -260,7 +267,7 @@ def restore(folder, enabled):
         {f.name: digest(f) for f in folder.iterdir() if f.name != "manifest.json"} == manifest["files"],
         "backup checksums",
     )
-    needed = set(manifest["enabled"]) & {"valkey", "clickhouse", "kafka"}
+    needed = set(manifest["enabled"]) & {"valkey", "clickhouse", "kafka", "garage", "nats"}
     require(needed <= enabled, f"missing services {needed - enabled}")
     names = [f.stem for f in folder.glob("*.dump")]
     with postgres() as db:
@@ -283,6 +290,7 @@ def restore(folder, enabled):
         require(
             not set(topics).intersection(admin.list_topics(timeout=15).topics), "Kafka topics must be absent"
         )
+    addon_data.transfer(folder, "preview", needed)
     for name in names:
         if name != "app":
             require(name.startswith("local_"), "database name")
@@ -336,6 +344,7 @@ def restore(folder, enabled):
                     timestamp=timestamp,
                     headers=[(k, decode(v)) for k, v in headers],
                 )
+    addon_data.transfer(folder, "restore", needed)
     print("Restore complete")
 
 

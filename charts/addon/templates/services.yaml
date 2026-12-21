@@ -1,0 +1,223 @@
+{{- range $name, $w := .Values.workloads }}
+{{- $ns := "data" }}
+{{- $labels := dict "app.kubernetes.io/name" $name "localdev.module" $.Release.Name }}
+{{- $port := $w.port }}
+{{- if $w.config }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{ $name }}, namespace: {{ $ns }}}
+data:
+  {{ $w.config.file }}: |
+    {{- $w.config.text | nindent 4 }}
+{{- end }}
+{{- if $w.storage }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: {{ $name }}, namespace: {{ $ns }}}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: {{ $w.storage.size }}}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: {{ $ns }}
+  name: {{ $name }}
+  labels: {{ $labels | toJson }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{ $labels | toJson }}
+  template:
+    metadata:
+      labels: {{ $labels | toJson }}
+      annotations:
+        localdev/config: {{ $w.config | toJson | sha256sum | quote }}
+        {{- if $w.metrics }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $w.metrics | quote }}
+        prometheus.io/path: {{ default "/metrics" $w.metricsPath | quote }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: {{ default 1000 $w.group }}
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $w.init }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ required "image required" $w.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            {{- if $w.uid }}
+            readOnlyRootFilesystem: true
+            runAsUser: {{ $w.uid }}
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            {{- end }}
+          {{- with $w.command }}
+          command: {{ . | toJson }}
+          {{- end }}
+          {{- with $w.args }}
+          args: {{ . | toJson }}
+          {{- end }}
+          {{- with $w.secret }}
+          envFrom:
+            - secretRef: {name: {{ . }}}
+          {{- end }}
+          {{- if or $w.env $w.keys }}
+          env:
+            {{- range $key, $val := $w.env }}
+            - {name: {{ $key }}, value: {{ $val | quote }}}
+            {{- end }}
+            {{- range $key, $ref := $w.keys }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: {name: {{ index $ref 0 }}, key: {{ index $ref 1 }}}
+            {{- end }}
+          {{- end }}
+          {{- if $port }}
+          ports:
+            - {containerPort: {{ $port }}, name: main}
+            {{- with $w.tcp }}
+            - {containerPort: {{ .port }}, name: {{ .name }}}
+            {{- end }}
+            {{- if and $w.metrics (ne $w.metrics $port) (not $w.metricsSidecar) }}
+            - {containerPort: {{ $w.metrics }}, name: metrics}
+            {{- end }}
+          readinessProbe: &probe
+            {{- if $w.health }}
+            httpGet: {path: {{ $w.health | quote }}, port: main}
+            {{- else }}
+            tcpSocket: {port: main}
+            {{- end }}
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 6
+          startupProbe:
+            <<: *probe
+            failureThreshold: 100
+          {{- end }}
+          resources:
+            requests: {cpu: {{ default "30m" $w.cpu }}, memory: {{ default "64Mi" $w.memory }}}
+            limits: {cpu: "2", memory: {{ default "384Mi" $w.limit }}}
+          {{- if or $w.config $w.storage $w.uid }}
+          volumeMounts:
+            {{- if $w.uid }}
+            - {name: tmp, mountPath: /tmp}
+            {{- end }}
+            {{- if $w.config }}
+            - {name: config, mountPath: {{ $w.config.path }}, subPath: {{ $w.config.file }}, readOnly: true}
+            {{- end }}
+            {{- if $w.storage }}
+            - {name: storage, mountPath: {{ $w.storage.path }}}
+            {{- end }}
+          {{- end }}
+        {{- with $w.sidecar }}
+        - {{ toYaml . | nindent 10 | trim }}
+        {{- end }}
+      {{- if or $w.config $w.storage $w.uid }}
+      volumes:
+        {{- if $w.uid }}
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+        {{- end }}
+        {{- if $w.config }}
+        - {name: config, configMap: {name: {{ $name }}}}
+        {{- end }}
+        {{- if $w.storage }}
+        - {name: storage, persistentVolumeClaim: {claimName: {{ $name }}}}
+        {{- end }}
+      {{- end }}
+{{- if $port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  {{- if or (not $w.host) $w.tcp }}
+  annotations:
+    localdev.dashboard/enabled: "true"
+    localdev.dashboard/name: {{ default $w.title $w.endpoint | quote }}
+    localdev.dashboard/category: Development
+    localdev.dashboard/credentials: {{ default "none" $w.credentials }}
+  {{- end }}
+spec:
+  selector: {{ $labels | toJson }}
+  ports:
+    - {port: {{ $port }}, name: {{ default "http" $w.protocol }}, targetPort: main}
+    {{- with $w.admin }}
+    - {port: {{ .port }}, name: admin, targetPort: metrics}
+    {{- end }}
+    {{- with $w.tcp }}
+    - {port: {{ .port }}, name: {{ .name }}, targetPort: {{ .name }}}
+    {{- end }}
+{{- with $w.admin }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}-admin
+  namespace: {{ $ns }}
+  annotations:
+    cert-manager.io/cluster-issuer: local-dev-intermediate
+    localdev.dashboard/enabled: "true"
+    localdev.dashboard/name: Garage Web Admin
+    localdev.dashboard/category: Development
+    localdev.dashboard/description: Run make garage-token for a one-hour admin login
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ .host }}.k8s.localhost]
+      secretName: {{ $name }}-admin-tls
+  rules:
+    - host: {{ .host }}.k8s.localhost
+      http:
+        paths:
+          # Only the UI and token-authenticated API, never /metrics.
+          - path: /
+            pathType: Exact
+            backend: &admin
+              service: {name: {{ $name }}, port: {number: {{ .port }}}}
+          - {path: /ui, pathType: Prefix, backend: *admin}
+          - {path: /v2, pathType: Prefix, backend: *admin}
+{{- end }}
+{{- if $w.host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  annotations:
+    cert-manager.io/cluster-issuer: local-dev-intermediate
+    localdev.dashboard/enabled: "true"
+    localdev.dashboard/name: {{ $w.title | quote }}
+    localdev.dashboard/category: Development
+    localdev.dashboard/credentials: {{ default "none" $w.credentials }}
+    localdev.dashboard/description: {{ $w.description | quote }}
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ $w.host }}.k8s.localhost]
+      secretName: {{ $name }}-tls
+  rules:
+    - host: {{ $w.host }}.k8s.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ $name }}, port: {number: {{ $port }}}}
+{{- end }}
+{{- end }}
+{{- end }}
